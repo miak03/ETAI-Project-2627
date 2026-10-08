@@ -1,0 +1,221 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R 11 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 4033 >>
+stream
+BT /F2 20 Tf 1 0 0 1 52 788 Tm (ETAI Project: Dataset Variable Guide) Tj ET
+BT /F1 11 Tf 1 0 0 1 52 760 Tm (A plain-language guide to the columns in train.csv) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 735 Tm (Each row in train.csv describes a purchase and includes information about the customer's earlier) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 721 Tm (purchasing history. The assignment asks for two predictions: whether the customer will return) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 707 Tm (within 90 days, and how much a returning customer will spend in that period.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 681 Tm (1. Prediction targets) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 662 Tm (repeat_purchase_90d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 648 Tm (Classification target: 1 means the customer made another purchase within 90 days after the) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 634 Tm (current transaction; 0 means they did not. This is the target for the repeat-purchase) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 620 Tm (classifier, so it must not be included among that model's input features.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 603 Tm (spend_next_90d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 589 Tm (Regression target: the spend amount during the 90 days after the current purchase. It is) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 575 Tm (available for some returning customers. Missing values for non-returners are not zero-spend) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 561 Tm (observations; the spend model should be trained only on returners with an observed spend) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 547 Tm (value. Do not use this future value as an input feature.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 525 Tm (2. Current purchase amounts and details) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 506 Tm (Total a Pagar) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 492 Tm (Portuguese for 'total to pay'; likely the amount due for this purchase.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 475 Tm (Total Bruto) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 461 Tm (Portuguese for 'gross total'; likely the transaction amount before some discounts or) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 447 Tm (adjustments.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 430 Tm (Total Liquido) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 416 Tm (Portuguese for 'net total'; likely the transaction amount after some adjustments.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 399 Tm (Total Imp_) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 385 Tm (Likely a tax-related amount. The exact definition of 'Imp_' is not specified in the column) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 371 Tm (name.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 354 Tm (Total Portes) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 340 Tm (Likely shipping or delivery charges.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 323 Tm (Total Desc_ Global) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 309 Tm (Likely discount applied to the whole transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 292 Tm (Total Desc_ Linha) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 278 Tm (Likely discounts applied to individual transaction lines.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 261 Tm (Custo) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 247 Tm (Portuguese for 'cost'; likely the cost associated with the transaction or goods sold. The) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 233 Tm (precise accounting definition is not supplied.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 216 Tm (N_ Detalhes) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 202 Tm (Likely the number of detail lines or items in the transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 185 Tm (invoice_count_current_purchase) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 171 Tm (Appears to count invoices associated with the current purchase; confirm the business) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 157 Tm (definition if documentation is available.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 135 Tm (3. Customer purchase history) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 116 Tm (These features summarize earlier activity and may help predict future behavior. Verify that each) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 102 Tm (was calculated using only information available before the current transaction. If a history) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 88 Tm (feature includes the current or a future transaction, it would leak information from the outcome.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 3521 >>
+stream
+BT /F2 10 Tf 1 0 0 1 60 788 Tm (days_since_previous_purchase) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 774 Tm (Number of days between the current transaction and the customer's previous purchase.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 757 Tm (customer_tenure_days) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 743 Tm (How long the customer has been known to the business, measured in days.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 726 Tm (prior_purchase_count) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 712 Tm (Number of purchases recorded for the customer before the current transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 695 Tm (prior_total_spend) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 681 Tm (Customer's total spend before the current transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 664 Tm (prior_mean_purchase_value) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 650 Tm (Average value of the customer's previous purchases.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 633 Tm (prior_std_purchase_value) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 619 Tm (Standard deviation of previous purchase values; a measure of how much those values varied.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 602 Tm (prior_min_purchase_value) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 588 Tm (Smallest previous purchase value.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 571 Tm (prior_max_purchase_value) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 557 Tm (Largest previous purchase value.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 540 Tm (prior_mean_gap_days) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 526 Tm (Average number of days between earlier purchases.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 509 Tm (prior_std_gap_days) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 495 Tm (Standard deviation of the gaps between earlier purchases; a measure of how much the intervals) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 481 Tm (varied.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 464 Tm (purchase_count_30d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 450 Tm (Number of purchases in the 30-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 433 Tm (spend_30d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 419 Tm (Spend in the 30-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 402 Tm (purchase_count_90d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 388 Tm (Number of purchases in the 90-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 371 Tm (spend_90d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 357 Tm (Spend in the 90-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 340 Tm (purchase_count_180d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 326 Tm (Number of purchases in the 180-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 309 Tm (spend_180d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 295 Tm (Spend in the 180-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 278 Tm (purchase_count_365d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 264 Tm (Number of purchases in the 365-day history window.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 247 Tm (spend_365d) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 233 Tm (Spend in the 365-day history window.) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 216 Tm (The window names suggest historical periods, but the exact window boundaries are not defined by the) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 202 Tm (column names alone. Confirm from the assignment or feature-generation documentation that these) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 188 Tm (values do not include future activity.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 162 Tm (4. Transaction categories) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 143 Tm (payment_type) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 129 Tm (Payment method or payment terms associated with the transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 112 Tm (salesperson) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 98 Tm (Salesperson or sales representative associated with the transaction.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 3634 >>
+stream
+BT /F2 10 Tf 1 0 0 1 60 788 Tm (commercial_zone) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 774 Tm (Commercial sales zone associated with the transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 757 Tm (transport_method) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 743 Tm (Delivery or transport method associated with the transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 726 Tm (warehouse) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 712 Tm (Warehouse associated with the transaction.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 695 Tm (document_series) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 681 Tm (Series or category of the business document, such as an invoice series.) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 664 Tm (These are categorical values rather than measurements. One-hot encoding is one possible way to) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 650 Tm (represent them to a model. Check how many distinct values each has; very high-cardinality) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 636 Tm (categories may need special handling.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 610 Tm (5. Date, identifiers, and noise) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 591 Tm (purchase_date) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 577 Tm (Date of the current purchase. A model usually needs derived features such as month or day of) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 563 Tm (week rather than the raw date string.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 546 Tm (ID) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 532 Tm (Unique row identifier used to match predictions to test rows and build the submission. Keep) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 518 Tm (it for output, but exclude it from model features.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 501 Tm (customer_id) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 487 Tm (Identifier for the customer; useful for joining customer records, but the raw ID number is) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 473 Tm (generally not a meaningful model feature.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 456 Tm (random_noise) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 442 Tm (Column explicitly labelled as random noise. Exclude it from model features.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 420 Tm (6. Optional customer information in clientes.csv) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 401 Tm (clientes.csv contains one row per customer in the provided data. It can be joined to transaction) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 387 Tm (rows using customer_id. These definitions describe the apparent meaning of each name; verify) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 373 Tm (ambiguous fields against course documentation.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 352 Tm (customer_id) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 338 Tm (Customer key used to join the customer table to the transaction table.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 321 Tm (country_or_region) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 307 Tm (Customer's country or broader region.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 290 Tm (commercial_region) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 276 Tm (Commercial region associated with the customer.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 259 Tm (island) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 245 Tm (Island associated with the customer, if applicable.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 228 Tm (municipality) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 214 Tm (Municipality or local administrative area.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 197 Tm (city) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 183 Tm (City associated with the customer.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 166 Tm (postal_area) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 152 Tm (Postal area associated with the customer.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 135 Tm (postal_code) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 121 Tm (Postal code associated with the customer.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 104 Tm (street) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 90 Tm (Street information associated with the customer.) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
+endobj
+12 0 obj
+<< /Length 2016 >>
+stream
+BT /F2 10 Tf 1 0 0 1 60 788 Tm (address) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 774 Tm (Address information associated with the customer.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 757 Tm (customer_type) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 743 Tm (Customer category or type.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 726 Tm (company_name) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 712 Tm (Name of the customer's company.) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 695 Tm (customer_since_year) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 681 Tm (Year the customer relationship began.) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 664 Tm (Customer details are optional model inputs. Start with the transaction data, then test whether) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 650 Tm (adding selected customer fields improves validation. Street, address, and company name may have) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 636 Tm (many distinct values and may not generalize well.) Tj ET
+BT /F2 13 Tf 1 0 0 1 52 610 Tm (7. Submission and feature-safety checklist) Tj ET
+BT /F2 10 Tf 1 0 0 1 60 591 Tm (sample_submission.csv) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 577 Tm (The competition classification template has ID and repeat_purchase_90d columns. Keep the) Tj ET
+BT /F1 10 Tf 1 0 0 1 70 563 Tm (test-row IDs and their order, and fill the target column with 0/1 classifier predictions.) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 546 Tm (For the classifier, exclude ID, customer_id, random_noise, and spend_next_90d from input features.) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 532 Tm (For a spend regressor, exclude both repeat_purchase_90d and spend_next_90d. Keep test.csv separate) Tj ET
+BT /F1 10 Tf 1 0 0 1 52 518 Tm (from model fitting and preprocessing choices.) Tj ET
+BT /F1 8 Tf 1 0 0 1 52 497 Tm (Note: Some Portuguese transaction labels and accounting fields are interpreted from their names.) Tj ET
+BT /F1 8 Tf 1 0 0 1 52 486 Tm (The dataset column names do not fully define the business or accounting rules. Check the) Tj ET
+BT /F1 8 Tf 1 0 0 1 52 475 Tm (assignment's data dictionary or ask the course team if an exact definition matters.) Tj ET
+endstream
+endobj
+xref
+0 13
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000140 00000 n 
+0000000237 00000 n 
+0000000339 00000 n 
+0000000475 00000 n 
+0000004560 00000 n 
+0000004696 00000 n 
+0000008269 00000 n 
+0000008406 00000 n 
+0000012093 00000 n 
+0000012231 00000 n 
+trailer
+<< /Size 13 /Root 1 0 R >>
+startxref
+14300
+%%EOF
