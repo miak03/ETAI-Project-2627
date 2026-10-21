@@ -1,4 +1,4 @@
-"""Run the simple training and evaluation pipeline with `python main.py`."""
+"""Run training and test split with `python main.py`."""
 import yaml
 
 from src.data import load_data
