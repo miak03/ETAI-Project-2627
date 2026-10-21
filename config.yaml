@@ -1,91 +1,59 @@
 data:
   path: "data/Project_data/train.csv"
   target: "repeat_purchase_90d"
-  sensitive_attr: null
-  drop_columns: ["ID", "customer_id", "random_noise", "spend_next_90d "]
+  # Keep IDs, future targets out of the model features.
+  drop_columns:
+    - "ID"
+    - "customer_id"
+    - "random_noise"
+    - "spend_next_90d"
+    - "purchase_date"
 
-# Locked test set: never used to fit, tune or choose anything. Do not change once set.
 test_set:
   size: 0.2
   random_state: 42
 
-cv:
-  n_splits: 5
-  shuffle: true
-  random_state: 42
-  scoring: "accuracy"
-  n_jobs: 1                                         # -1 = all CPU cores
-
-diagnostics:
-  id_column: "ID"
-  numeric_text_columns: []
-  # "nan" catches real NaNs turned into text by the category cleanup.
-  placeholder_tokens: ["-", "?", "n/a", "N/A", "na", "NA", "", "nan"]
-  validity_rules: {}
-  canonical_categories: {}
-  redundant_columns: []
-
 preprocessing:
-  encoder: "onehot"                                 # onehot | ordinal | count | target
-  scaler: "robust"                                  # none | standard | minmax | robust
   numeric_features:
-  - "Total a Pagar"
-  - "Total Bruto"
-  - "Total Liquido"
-  - "Total Imp_"
-  - "Total Portes"
-  - "Total Desc_ Global"
-  - "Total Desc_ Linha"
-  - "Custo"
-  - "N_ Detalhes"
-  - "invoice_count_current_purchase"
-  - "days_since_previous_purchase"
-  - "customer_tenure_days"
-  - "prior_purchase_count"
-  - "prior_total_spend"
-  - "prior_mean_purchase_value"
-  - "prior_std_purchase_value"
-  - "prior_min_purchase_value"
-  - "prior_max_purchase_value"
-  - "prior_mean_gap_days"
-  - "prior_std_gap_days"
-  - "purchase_count_30d"
-  - "spend_30d"
-  - "purchase_count_90d"
-  - "spend_90d"
-  - "purchase_count_180d"
-  - "spend_180d"
-  - "purchase_count_365d"
-  - "spend_365d"
+    - "Total a Pagar"
+    - "Total Bruto"
+    - "Total Liquido"
+    - "Total Imp_"
+    - "Total Portes"
+    - "Total Desc_ Global"
+    - "Total Desc_ Linha"
+    - "Custo"
+    - "N_ Detalhes"
+    - "invoice_count_current_purchase"
+    - "days_since_previous_purchase"
+    - "customer_tenure_days"
+    - "prior_purchase_count"
+    - "prior_total_spend"
+    - "prior_mean_purchase_value"
+    - "prior_std_purchase_value"
+    - "prior_min_purchase_value"
+    - "prior_max_purchase_value"
+    - "prior_mean_gap_days"
+    - "prior_std_gap_days"
+    - "purchase_count_30d"
+    - "spend_30d"
+    - "purchase_count_90d"
+    - "spend_90d"
+    - "purchase_count_180d"
+    - "spend_180d"
+    - "purchase_count_365d"
+    - "spend_365d"
   categorical_features:
-  - "payment_type"
-  - "salesperson"
-  - "commercial_zone"
-  - "transport_method"
-  - "warehouse"
-  - "document_series"
-  mnar_indicator_sources: []   # get a <col>_was_missing flag
-  random_state: 42                                  # target encoder's internal folds
-  imputation:
-    numeric_strategy: "median"
-    categorical_strategy: "most_frequent"
+    - "payment_type"
+    - "salesperson"
+    - "commercial_zone"
+    - "transport_method"
+    - "warehouse"
+    - "document_series"
 
 model:
-  type: "decision_tree"                             # dummy | logistic_regression | decision_tree | random_forest
   params:
     random_state: 42
-
-tuning:
-  enabled: true
-  n_trials: 30
-  n_splits: 5                                       # folds that score each candidate
-  random_state: 42                                  # seeds the sampler and those folds
-  # Keys are Pipeline parameter names. Types: int / float (low, high, log) or categorical (choices).
-  search_spaces:
-    decision_tree:
-      model__max_depth: {type: int, low: 1, high: 20}
-      model__min_samples_leaf: {type: int, low: 1, high: 200, log: true}
-      model__criterion: {type: categorical, choices: ["gini", "entropy"]}
 
 output:
   results_dir: "results"
