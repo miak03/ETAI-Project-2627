@@ -11,4 +11,4 @@ Install the packages in `requirements.txt`, then run:
 python main.py
 ```
 
-`model.py`, `evaluate.py`, `results.py`, `tuning.py` module are kept for later but not used by `main.py` right now.
+`model.py`, `evaluate.py`, `results.py`, `tuning.py` modules are kept for later but not used by `main.py` right now.
