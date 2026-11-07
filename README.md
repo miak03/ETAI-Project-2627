@@ -3,6 +3,34 @@ Everything &amp; Then Some. Will They Return, and How Much Will They Spend?
 
 Using only information available at the time of a purchase, how well can we predict whether the customer will purchase again within 90 days?
 
+## Group
+
+**Group_17**
+
+| Student # | Name |
+|---|---|
+| 20260617 | Daniely da Silva Machado |
+| 20260629 | Massimo Cy Stocker |
+| 20260621 | Mia Kaplan |
+| 20260658 | Miguel Pereira Guerreiro |
+
+## Data
+
+Data lives in `data/Project_data/`.
+
+| File | Description |
+|---|---|
+| `train.csv` | 6,534 historical purchase occasions, with both targets (`repeat_purchase_90d`, `spend_next_90d`). 40 columns. |
+| `test.csv` | 986 later purchase occasions with the same predictors but no targets. 38 columns. |
+| `clientes.csv` | Optional customer-level table (13 columns), joined on `customer_id`. |
+| `sample_submission.csv` | Required Kaggle submission structure: `ID`, `repeat_purchase_90d`. |
+
+**Targets** (only in `train.csv`):
+- `repeat_purchase_90d` — 1 if the customer purchases again within 90 days, 0 otherwise (classification).
+- `spend_next_90d` — total amount (EUR) the customer spends in later purchases within 90 days (regression). Never use it as a classification feature.
+
+**Feature groups:** current purchase monetary values (gross/net/tax/shipping/discounts/cost), current purchase details, current categoricals (payment, salesperson, zone, transport, warehouse, document series), historical timing (recency, tenure, prior counts and gaps), rolling frequency/spend (30/90/180/365 days), and a `random_noise` field (assess whether it carries any signal).
+
 ## Run the simple pipeline
 
 Install the packages in `requirements.txt`, then run:
@@ -12,3 +40,7 @@ python main.py
 ```
 
 `model.py`, `evaluate.py`, `results.py`, `tuning.py` modules are kept for later but not used by `main.py` right now.
+
+## What to do next
+
+The full step-by-step plan for the project is in [`CHECKLIST.md`](CHECKLIST.md).
