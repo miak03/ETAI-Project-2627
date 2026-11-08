@@ -1,4 +1,6 @@
-"""Train, tune and compare classification pipelines; evaluate the best on the test set."""
+"""Train, tune and compare classification pipelines, evaluate the best on the test set,
+and write the Kaggle submission."""
+import re
 from pathlib import Path
 
 import numpy as np
@@ -17,9 +19,9 @@ from sklearn.metrics import (
 )
 from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
 
-from src.data import load_data
+from src.data import join_table, load_data, split_numeric_categorical
 from src.evaluate import cross_validate_pipeline
-from src.features import add_features
+from src.features import add_date_features, add_features
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
 from src.results import save_comparison, save_model
@@ -35,34 +37,36 @@ def load_config(path: str = "config.yaml") -> dict:
 
 
 def main():
-    # Load config, read the raw data, clean it, and split features from target.
     config = load_config()
-    data = load_data(config["data"]["path"])
-    data = clean_data(data, config["data"])
+    data_config = config["data"]
 
-    # Respect temporal order: sort by date (test rows are later purchases).
-    date_col = config["data"].get("date_column")
+    # Load raw data, clean, join extra features, add date features, sort by date.
+    data = load_data(data_config["path"])
+    data = clean_data(data, data_config)
+
+    join_features = data_config.get("join_features", [])
+    data = join_table(data, data_config.get("join_path"), data_config.get("join_key"), join_features)
+
+    date_col = data_config.get("date_column")
+    data = add_date_features(data, date_col)
     if date_col and date_col in data.columns:
         data = data.sort_values(date_col, key=pd.to_datetime)
 
-    X, y = split_features_target(data, config["data"])
+    X, y = split_features_target(data, data_config)
 
-    # Config-driven feature engineering (row-wise, leak-safe).
+    # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
     X = add_features(X, fe_config)
 
     # Hold out the latest purchases for the final (honest) evaluation.
     X_train, X_test, y_train, y_test = split_train_test(
-        X, y,
-        test_size=config["test_set"]["size"],
-        temporal=True,
+        X, y, test_size=config["test_set"]["size"], temporal=True
     )
 
     # Cross-validation used for model selection and tuning.
     cv_config = config["cv"]
     metrics = cv_config["metrics"]
     selection = cv_config["selection_metric"]
-    # Time-series CV (no shuffle) when temporal, otherwise stratified shuffle.
     if cv_config.get("temporal", False):
         cv = TimeSeriesSplit(n_splits=cv_config["n_splits"])
     else:
@@ -70,24 +74,27 @@ def main():
             n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
         )
 
+    # Auto-detect numeric vs categorical features by dtype.
+    numeric_features, categorical_features = split_numeric_categorical(X, list(X.columns))
     prep = {
         **config["preprocessing"],
-        "numeric_features": config["preprocessing"]["numeric_features"] + [f["name"] for f in fe_config],
+        "numeric_features": numeric_features,
+        "categorical_features": categorical_features,
     }
     selection_cfg = config.get("feature_selection", {})
     tuning_cfg = config.get("tuning", {})
 
+    # Tune and cross-validate every model; keep the best by the selection metric.
     comparison = {}
     best_name, best_pipeline, best_score = None, None, -1.0
     best_oof, best_y = None, None
 
-    # Train, tune and cross-validate every model in config.
     for model_cfg in config["models"]:
         name = model_cfg["name"]
         print(f"\n=== {name} ===")
         pipeline = build_pipeline(prep, model_cfg, selection_cfg)
 
-        # Optional Optuna hyperparameter search (skip if disabled or no search space).
+        # Optional Optuna hyperparameter search.
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
             pipeline, study = tune_pipeline(
@@ -96,7 +103,6 @@ def main():
             )
             print(f"  tuning CV {selection}: {study.best_value:.4f}")
 
-        # Estimate the model's performance with cross-validation.
         fold_scores, oof = cross_validate_pipeline(pipeline, X_train, y_train, cv, metrics)
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
@@ -107,7 +113,6 @@ def main():
             best_name, best_pipeline, best_score = name, pipeline, mean
             best_oof, best_y = oof, y_train
 
-    # Print and save the model comparison table.
     comparison_df = pd.DataFrame(comparison).T
     print("\n=== Model comparison (CV on train, mean ± std) ===")
     print(comparison_df.to_string())
@@ -117,19 +122,16 @@ def main():
     model_dir = Path(output["model_dir"])
     results_dir.mkdir(exist_ok=True)
     model_dir.mkdir(exist_ok=True)
-
     save_comparison(comparison_df, results_dir / "comparison.csv")
 
-    # Refit the best model on the full training set and evaluate it on the test set.
-    print(f"\n=== Best model: {best_name} ===")
-
-    # F1-optimal decision threshold from the best model's out-of-fold predictions.
+    # F1-optimal threshold from the best model's out-of-fold predictions.
     valid = ~np.isnan(best_oof)
     precision, recall, thresholds = precision_recall_curve(best_y[valid], best_oof[valid])
     f1_curve = 2 * precision * recall / (precision + recall)
     best_threshold = float(thresholds[np.argmax(f1_curve[:-1])])
-    print(f"  F1-optimal threshold: {best_threshold:.4f}")
 
+    # Honest evaluation: fit the best model on train and evaluate on the held-out test.
+    print(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
     best_pipeline.fit(X_train, y_train)
     y_prob = best_pipeline.predict_proba(X_test)[:, 1]
     y_pred = (y_prob >= best_threshold).astype(int)
@@ -144,8 +146,7 @@ def main():
     for m, v in test_metrics.items():
         print(f"  {m}: {v:.4f}")
 
-    # Persist the trained model, the threshold and the test report.
-    save_model(best_pipeline, model_dir / "best_model.joblib")
+    # Persist the threshold and test report.
     (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
     with open(results_dir / "test_report.txt", "w") as f:
         f.write(f"best_model: {best_name}\n")
@@ -153,7 +154,30 @@ def main():
         for m, v in test_metrics.items():
             f.write(f"{m}: {v:.4f}\n")
 
-    print(f"\nSaved model to {model_dir / 'best_model.joblib'}")
+    # Final model: refit on the full training data and write the Kaggle submission.
+    best_pipeline.fit(X, y)
+    save_model(best_pipeline, model_dir / "best_model.joblib")
+
+    test = load_data(data_config["test_path"])
+    ids = test["ID"]
+    test = clean_data(test, data_config, drop_blank_rows=False)
+    test = join_table(test, data_config.get("join_path"), data_config.get("join_key"), join_features)
+    test = add_date_features(test, date_col)
+    test = add_features(test, fe_config)
+    test_prob = best_pipeline.predict_proba(test)[:, 1]
+    test_pred = (test_prob >= best_threshold).astype(int)
+
+    submission = pd.DataFrame({"ID": ids, "repeat_purchase_90d": test_pred})
+    prefix = output.get("submission_prefix", "submission")
+    existing = [
+        int(m.group(1))
+        for f in results_dir.glob(f"{prefix}_Version*.csv")
+        if (m := re.search(r"_Version(\d+)", f.name))
+    ]
+    version = (max(existing) + 1) if existing else 1
+    submission_path = results_dir / f"{prefix}_Version{version:02d}.csv"
+    submission.to_csv(submission_path, index=False)
+    print(f"\nSaved submission ({len(submission)} rows) to {submission_path}")
 
 
 if __name__ == "__main__":

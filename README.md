@@ -39,15 +39,7 @@ Install the packages in `requirements.txt`, then run:
 python main.py
 ```
 
-`main.py` runs the full pipeline: load → clean → feature engineering → tune each model → cross-validate → compare → evaluate the best on the held-out test set. Results are written to `results/` and the best model to `models/best_model.joblib`.
-
-To generate the Kaggle submission, run:
-
-```text
-python predict.py
-```
-
-This predicts `test.csv` with the saved model and writes `results/submission.csv` (`ID`, `repeat_purchase_90d`).
+`main.py` runs the full pipeline end-to-end: load → clean → join customer features → feature engineering → tune each model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data → write the versioned Kaggle submission (`ATI_Group_17_VersionNN.csv`). Results go to `results/` and the best model to `models/best_model.joblib`.
 
 ## Assessment strategy
 

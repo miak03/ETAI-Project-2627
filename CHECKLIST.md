@@ -6,7 +6,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `predict.py`, `config.yaml`, `requirements.txt`.
+- ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `config.yaml`, `requirements.txt`.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
@@ -31,7 +31,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
 - ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
 - ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric); best model XGBoost (test ROC-AUC 0.79).
-- ✅ Kaggle submission — `predict.py` → `results/submission.csv`.
+- ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
 - ⬜ Explore the target (only customers who actually returned have spend > 0).

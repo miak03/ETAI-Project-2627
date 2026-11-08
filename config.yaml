@@ -16,6 +16,14 @@ data:
     - "prior_mean_purchase_value"
     - "prior_mean_gap_days"
     - "spend_365d"
+  # Optional extra table, joined on join_key (numeric vs categorical auto-detected).
+  join_path: "data/Project_data/clientes.csv"
+  join_key: "customer_id"
+  join_features:
+    - "customer_since_year"
+    - "country_or_region"
+    - "commercial_region"
+    - "island"
 
 test_set:
   size: 0.2
@@ -28,43 +36,6 @@ preprocessing:
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01
   outlier_upper: 0.99
-  numeric_features:
-    - "Total a Pagar"
-    - "Total Bruto"
-    - "Total Liquido"
-    - "Total Imp_"
-    - "Total Portes"
-    - "Total Desc_ Global"
-    - "Total Desc_ Linha"
-    - "Custo"
-    - "N_ Detalhes"
-    - "invoice_count_current_purchase"
-    - "days_since_previous_purchase"
-    - "customer_tenure_days"
-    - "prior_purchase_count"
-    - "prior_total_spend"
-    - "prior_mean_purchase_value"
-    - "prior_std_purchase_value"
-    - "prior_min_purchase_value"
-    - "prior_max_purchase_value"
-    - "prior_mean_gap_days"
-    - "prior_std_gap_days"
-    - "purchase_count_30d"
-    - "spend_30d"
-    - "purchase_count_90d"
-    - "spend_90d"
-    - "purchase_count_180d"
-    - "spend_180d"
-    - "purchase_count_365d"
-    - "spend_365d"
-    - "random_noise"
-  categorical_features:
-    - "payment_type"
-    - "salesperson"
-    - "commercial_zone"
-    - "transport_method"
-    - "warehouse"
-    - "document_series"
 
 # Row-wise engineered features, computable at purchase time (leak-safe).
 feature_engineering:
@@ -118,6 +89,20 @@ feature_engineering:
     type: "ratio"
     numerator: ["prior_std_gap_days"]
     denominator: ["prior_mean_gap_days"]
+  - name: "avg_recent_order_value"
+    description: "average value of recent orders (90d)"
+    type: "ratio"
+    numerator: ["spend_90d"]
+    denominator: ["purchase_count_90d"]
+  - name: "spend_momentum"
+    description: "recent spend vs slightly older spend (30d vs 90d)"
+    type: "ratio"
+    numerator: ["spend_30d"]
+    denominator: ["spend_90d"]
+  - name: "discount_impact"
+    description: "absolute discount (discount rate x gross total)"
+    type: "product"
+    columns: ["discount_rate", "Total Bruto"]
 
 feature_selection:
   enabled: true
@@ -209,5 +194,5 @@ tuning:
 output:
   results_dir: "results"
   model_dir: "models"
-  # Prefix for the versioned Kaggle submission files (e.g. ETAI_Group_17_Version01.csv).
-  submission_prefix: "ETAI_Group_17"
+  # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
+  submission_prefix: "ATI_Group_17"
