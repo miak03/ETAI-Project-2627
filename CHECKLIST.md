@@ -18,10 +18,10 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ⬜ Decide the model-assessment strategy up front: train/validation/test split + cross-validation, **respecting the temporal order** (test rows are later purchases — do not shuffle blindly).
 
 ## Phase 1 — Exploration & cleaning (3 points)
-- 🟡 EDA: distributions, missing values, duplicates, invalid values, outliers — first pass done in `eda.ipynb`.
-- ⬜ Fix data errors (impossible values, duplicates, inconsistencies).
-- ⬜ Document every cleaning decision with its rationale (graded: "meaningful insights, clear steps and rationale").
-- ⬜ Assess `random_noise` (signal or noise?) — currently dropped in `config.yaml` without analysis.
+- ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `eda.ipynb`.
+- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` drops the 65 blank rows and nulls impossible negatives.
+- ✅ Document every cleaning decision with its rationale — `eda.ipynb` §5.
+- ✅ Assess `random_noise` — pure noise (uncorrelated, flat across deciles) → dropped. `eda.ipynb` §6.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
 - ⬜ Leak-safe preprocessing inside the pipeline (imputation, encoding, scaling, outlier handling).

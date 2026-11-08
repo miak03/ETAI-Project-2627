@@ -2,7 +2,7 @@
 import yaml
 
 from src.data import load_data
-from src.preprocessing import split_features_target, split_train_test
+from src.preprocessing import clean_data, split_features_target, split_train_test
 
 def load_config(path: str = "config.yaml") -> dict:
     """Read the settings from the YAML configuration file."""
@@ -13,6 +13,7 @@ def load_config(path: str = "config.yaml") -> dict:
 def main():
     config = load_config()
     data = load_data(config["data"]["path"])
+    data = clean_data(data, config["data"])
     X, y = split_features_target(data, config["data"])
 
     X_train, X_test, y_train, y_test = split_train_test(

@@ -1,6 +1,25 @@
 """Simple data splitting and preprocessing helpers."""
+import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
+
+
+def clean_data(df: pd.DataFrame, data_config: dict) -> pd.DataFrame:
+    """Fix the data errors found during EDA (rationale in eda.ipynb)."""
+    df = df.copy()
+
+    # Drop rows where every feature (non-target, non-dropped) is null.
+    target = data_config["target"]
+    drop_columns = data_config.get("drop_columns", [])
+    features = [c for c in df.columns if c not in {target, *drop_columns}]
+    df = df.dropna(subset=features, how="all")
+
+    # Impossible negative values are encoding errors, not real quantities -> NaN.
+    for col in data_config.get("non_negative_columns", []):
+        df.loc[df[col] < 0, col] = np.nan
+
+    return df
+
 
 def split_features_target(df: pd.DataFrame, data_config: dict):
     """Separate the target column from the input features."""

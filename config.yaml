@@ -1,13 +1,18 @@
 data:
   path: "data/Project_data/train.csv"
   target: "repeat_purchase_90d"
-  # Keep IDs, future targets out of the model features.
+  # Keep IDs and future targets out of the model features.
   drop_columns:
     - "ID"
     - "customer_id"
-    - "random_noise"
     - "spend_next_90d"
     - "purchase_date"
+  # Columns whose negative values are encoding errors -> null.
+  non_negative_columns:
+    - "days_since_previous_purchase"
+    - "prior_mean_purchase_value"
+    - "prior_mean_gap_days"
+    - "spend_365d"
 
 test_set:
   size: 0.2
