@@ -31,7 +31,7 @@ Data lives in `data/Project_data/`.
 
 **Feature groups:** current purchase monetary values (gross/net/tax/shipping/discounts/cost), current purchase details, current categoricals (payment, salesperson, zone, transport, warehouse, document series), historical timing (recency, tenure, prior counts and gaps), rolling frequency/spend (30/90/180/365 days), and a `random_noise` field (assess whether it carries any signal).
 
-## Run the simple pipeline
+## Run the pipeline
 
 Install the packages in `requirements.txt`, then run:
 
@@ -39,7 +39,25 @@ Install the packages in `requirements.txt`, then run:
 python main.py
 ```
 
-`model.py`, `evaluate.py`, `results.py`, `tuning.py` modules are kept for later but not used by `main.py` right now.
+`main.py` runs the full pipeline: load → clean → feature engineering → tune each model → cross-validate → compare → evaluate the best on the held-out test set. Results are written to `results/` and the best model to `models/best_model.joblib`.
+
+To generate the Kaggle submission, run:
+
+```text
+python predict.py
+```
+
+This predicts `test.csv` with the saved model and writes `results/submission.csv` (`ID`, `repeat_purchase_90d`).
+
+## Evaluation metric
+
+The classifier is selected and scored with **ROC-AUC**. The positive class (`repeat_purchase_90d = 1`) is only slightly imbalanced (~56%), but ROC-AUC is preferred over accuracy because:
+
+- It measures ranking quality across every decision threshold, so it does not depend on an arbitrary cut-off.
+- It is stable under class imbalance and lets us compare models with different operating points.
+- It matches the final client interface, which reports a "probability of returning" rather than a hard label.
+
+ROC-AUC is reported alongside average precision (PR-AUC, informative when the positive class is rare), F1, balanced accuracy and accuracy for completeness.
 
 ## What to do next
 

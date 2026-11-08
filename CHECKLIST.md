@@ -6,30 +6,32 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `config.yaml`, `requirements.txt`.
-- ✅ Data loading + feature/target split + stratified train/test split (`src/data.py`, `src/preprocessing.py`).
-- 🟡 `eda.ipynb` — first-pass EDA only (shape, dtypes, target, some numeric features).
-- ⬜ Everything else: cleaning, classification, regression, deployment, explainability, submission.
+- ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `predict.py`, `config.yaml`, `requirements.txt`.
+- ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
+- ✅ `eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
+- ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
+- ⬜ Regression (Phase 3), deployment (Phase 4), explainability (Phase 5), packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
-- 🟡 `config.yaml` with every choice — exists, but missing `model.type`, `cv`, `tuning`, encoder/scaler/imputation.
-- 🟡 `requirements.txt` (or `pyproject`) with all pinned dependencies — exists, but missing `xgboost`/`catboost`/`shap`/`category_encoders`/etc.
-- ⬜ Decide the model-assessment strategy up front: train/validation/test split + cross-validation, **respecting the temporal order** (test rows are later purchases — do not shuffle blindly).
+- ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
+- 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; still missing `shap`/`matplotlib` (Phase 5).
+- ⬜ Model-assessment strategy — currently stratified random CV; **still to review temporal order** (test rows are later purchases — do not shuffle blindly).
 
 ## Phase 1 — Exploration & cleaning (3 points)
 - ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `eda.ipynb`.
 - ✅ Fix data errors — `clean_data` in `src/preprocessing.py` drops the 65 blank rows and nulls impossible negatives.
 - ✅ Document every cleaning decision with its rationale — `eda.ipynb` §5.
-- ✅ Assess `random_noise` — pure noise (uncorrelated, flat across deciles) → dropped. `eda.ipynb` §6.
+- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `eda.ipynb` §6.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
-- ⬜ Leak-safe preprocessing inside the pipeline (imputation, encoding, scaling, outlier handling).
-- ⬜ Feature engineering (features computable at purchase time — see rules below).
-- ⬜ Feature selection with an explicit strategy (filter / wrapper / embedded / combined).
-- ⬜ ≥ 5 algorithms compared under the same assessment strategy.
-- ⬜ Hyperparameter tuning.
-- ⬜ Choose and justify the evaluation metric (the positive class is likely imbalanced — think F1 / PR-AUC / ROC-AUC, not just accuracy).
+- ✅ Leak-safe preprocessing inside the pipeline (`src/model.py`): median/most-frequent impute, winsorize (1–99%), `RobustScaler`, `TargetEncoder`.
+- ✅ Feature engineering — 10 row-wise features in `config.yaml` (`src/features.py`).
+- ✅ Feature selection — `VoteSelector` (RF + GradientBoosting + L1-LR vote) inside the pipeline.
+- ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
+- ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
+- ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric); best model XGBoost (test ROC-AUC 0.79).
+- ✅ Kaggle submission — `predict.py` → `results/submission.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
 - ⬜ Explore the target (only customers who actually returned have spend > 0).

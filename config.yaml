@@ -1,5 +1,6 @@
 data:
   path: "data/Project_data/train.csv"
+  test_path: "data/Project_data/test.csv"
   target: "repeat_purchase_90d"
   # Keep IDs and future targets out of the model features.
   drop_columns:
@@ -19,6 +20,12 @@ test_set:
   random_state: 42
 
 preprocessing:
+  numeric_strategy: "median"
+  categorical_strategy: "most_frequent"
+  random_state: 42
+  # Winsorize numeric features to these percentiles (fitted on train only).
+  outlier_lower: 0.01
+  outlier_upper: 0.99
   numeric_features:
     - "Total a Pagar"
     - "Total Bruto"
@@ -48,6 +55,7 @@ preprocessing:
     - "spend_180d"
     - "purchase_count_365d"
     - "spend_365d"
+    - "random_noise"
   categorical_features:
     - "payment_type"
     - "salesperson"
@@ -56,9 +64,145 @@ preprocessing:
     - "warehouse"
     - "document_series"
 
-model:
-  params:
-    random_state: 42
+# Row-wise engineered features, computable at purchase time (leak-safe).
+feature_engineering:
+  - name: "discount_rate"
+    description: "share of the gross total given as a discount"
+    type: "ratio"
+    numerator: ["Total Desc_ Global", "Total Desc_ Linha"]
+    denominator: ["Total Bruto"]
+  - name: "tax_rate"
+    description: "tax burden relative to the net total"
+    type: "ratio"
+    numerator: ["Total Imp_"]
+    denominator: ["Total Liquido"]
+  - name: "shipping_rate"
+    description: "shipping cost as a share of the amount to pay"
+    type: "ratio"
+    numerator: ["Total Portes"]
+    denominator: ["Total a Pagar"]
+  - name: "cost_ratio"
+    description: "cost relative to the gross total (margin proxy)"
+    type: "ratio"
+    numerator: ["Custo"]
+    denominator: ["Total Bruto"]
+  - name: "avg_item_value"
+    description: "average ticket per detail line"
+    type: "ratio"
+    numerator: ["Total a Pagar"]
+    denominator: ["N_ Detalhes"]
+  - name: "new_customer"
+    description: "first purchase flag (no prior purchases)"
+    type: "indicator"
+    column: "prior_purchase_count"
+    value: 0
+  - name: "purchase_frequency"
+    description: "purchase rhythm (prior purchases per tenure day)"
+    type: "ratio"
+    numerator: ["prior_purchase_count"]
+    denominator: ["customer_tenure_days"]
+  - name: "recency_ratio"
+    description: "how recent the last purchase is relative to tenure"
+    type: "ratio"
+    numerator: ["days_since_previous_purchase"]
+    denominator: ["customer_tenure_days"]
+  - name: "recent_activity_ratio"
+    description: "recent momentum (30d vs 90d activity)"
+    type: "ratio"
+    numerator: ["purchase_count_30d"]
+    denominator: ["purchase_count_90d"]
+  - name: "gap_regularity"
+    description: "regularity of purchase gaps (coefficient of variation)"
+    type: "ratio"
+    numerator: ["prior_std_gap_days"]
+    denominator: ["prior_mean_gap_days"]
+
+feature_selection:
+  enabled: true
+  min_votes: 2
+  random_state: 42
+
+cv:
+  n_splits: 5
+  random_state: 42
+  metrics:
+    - "roc_auc"
+    - "average_precision"
+    - "f1"
+    - "balanced_accuracy"
+    - "accuracy"
+  selection_metric: "roc_auc"
+
+models:
+  - name: "logistic_regression"
+    class: "LogisticRegression"
+    params:
+      max_iter: 5000
+      class_weight: "balanced"
+      random_state: 42
+  - name: "random_forest"
+    class: "RandomForestClassifier"
+    params:
+      n_estimators: 300
+      class_weight: "balanced"
+      random_state: 42
+      n_jobs: -1
+  - name: "hist_gradient_boosting"
+    class: "HistGradientBoostingClassifier"
+    params:
+      random_state: 42
+  - name: "xgboost"
+    class: "XGBClassifier"
+    params:
+      eval_metric: "logloss"
+      random_state: 42
+      n_jobs: -1
+  - name: "lightgbm"
+    class: "LGBMClassifier"
+    params:
+      class_weight: "balanced"
+      random_state: 42
+      n_jobs: -1
+      verbosity: -1
+
+tuning:
+  enabled: true
+  n_trials: 30
+  random_state: 42
+  search_spaces:
+    logistic_regression:
+      model__C: {type: float, low: 0.001, high: 10.0, log: true}
+      model__solver: {type: categorical, choices: ["lbfgs", "saga"]}
+      select__min_votes: {type: int, low: 1, high: 3}
+    random_forest:
+      model__n_estimators: {type: int, low: 100, high: 600, log: true}
+      model__max_depth: {type: int, low: 3, high: 20}
+      model__min_samples_leaf: {type: int, low: 1, high: 100, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    hist_gradient_boosting:
+      model__max_iter: {type: int, low: 50, high: 500, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+      model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+      model__l2_regularization: {type: float, low: 0.000001, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    xgboost:
+      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__max_depth: {type: int, low: 1, high: 8}
+      model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+      model__subsample: {type: float, low: 0.5, high: 1.0}
+      model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+      model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    lightgbm:
+      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__num_leaves: {type: int, low: 15, high: 127, log: true}
+      model__min_child_samples: {type: int, low: 5, high: 200, log: true}
+      model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
 
 output:
   results_dir: "results"
+  model_dir: "models"
