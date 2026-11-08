@@ -49,6 +49,10 @@ python predict.py
 
 This predicts `test.csv` with the saved model and writes `results/submission.csv` (`ID`, `repeat_purchase_90d`).
 
+## Assessment strategy
+
+The `test.csv` rows are *later* purchases, so the pipeline respects temporal order: rows are sorted by `purchase_date`, the latest 20% is held out as the test set, and cross-validation uses `TimeSeriesSplit` (no shuffling). This keeps the evaluation honest under any behaviour drift over time.
+
 ## Evaluation metric
 
 The classifier is selected and scored with **ROC-AUC**. The positive class (`repeat_purchase_90d = 1`) is only slightly imbalanced (~56%), but ROC-AUC is preferred over accuracy because:

@@ -32,8 +32,11 @@ def split_features_target(df: pd.DataFrame, data_config: dict):
     return X, y
 
 
-def split_train_test(X, y, test_size: float, random_state: int):
-    """Keep a stratified part of the data for a single final evaluation."""
+def split_train_test(X, y, test_size: float, random_state: int = None, temporal: bool = False):
+    """Split into train/test; temporal keeps the latest rows as the test set (no shuffle)."""
+    if temporal:
+        split = int(len(X) * (1 - test_size))
+        return X.iloc[:split], X.iloc[split:], y.iloc[:split], y.iloc[split:]
     return train_test_split(
         X,
         y,

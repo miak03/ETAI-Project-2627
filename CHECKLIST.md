@@ -16,7 +16,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
 - ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
 - 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; still missing `shap`/`matplotlib` (Phase 5).
-- ⬜ Model-assessment strategy — currently stratified random CV; **still to review temporal order** (test rows are later purchases — do not shuffle blindly).
+- ✅ Model-assessment strategy — temporal: rows sorted by `purchase_date`, latest 20% held out, `TimeSeriesSplit` CV (no shuffle).
 
 ## Phase 1 — Exploration & cleaning (3 points)
 - ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `eda.ipynb`.

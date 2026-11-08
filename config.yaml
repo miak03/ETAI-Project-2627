@@ -1,6 +1,8 @@
 data:
   path: "data/Project_data/train.csv"
   test_path: "data/Project_data/test.csv"
+  # Column used to sort rows chronologically (test rows are later purchases).
+  date_column: "purchase_date"
   target: "repeat_purchase_90d"
   # Keep IDs and future targets out of the model features.
   drop_columns:
@@ -124,7 +126,8 @@ feature_selection:
 
 cv:
   n_splits: 5
-  random_state: 42
+  # Time-series CV: no shuffle, so a fold never sees future purchases.
+  temporal: true
   metrics:
     - "roc_auc"
     - "average_precision"

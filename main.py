@@ -13,7 +13,7 @@ from sklearn.metrics import (
     f1_score,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
 
 from src.data import load_data
 from src.evaluate import cross_validate_pipeline
@@ -37,26 +37,36 @@ def main():
     config = load_config()
     data = load_data(config["data"]["path"])
     data = clean_data(data, config["data"])
+
+    # Respect temporal order: sort by date (test rows are later purchases).
+    date_col = config["data"].get("date_column")
+    if date_col and date_col in data.columns:
+        data = data.sort_values(date_col, key=pd.to_datetime)
+
     X, y = split_features_target(data, config["data"])
 
     # Config-driven feature engineering (row-wise, leak-safe).
     fe_config = config.get("feature_engineering", [])
     X = add_features(X, fe_config)
 
-    # Hold out a stratified test set for the final (honest) evaluation.
+    # Hold out the latest purchases for the final (honest) evaluation.
     X_train, X_test, y_train, y_test = split_train_test(
         X, y,
         test_size=config["test_set"]["size"],
-        random_state=config["test_set"]["random_state"],
+        temporal=True,
     )
 
     # Cross-validation used for model selection and tuning.
     cv_config = config["cv"]
     metrics = cv_config["metrics"]
     selection = cv_config["selection_metric"]
-    cv = StratifiedKFold(
-        n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
-    )
+    # Time-series CV (no shuffle) when temporal, otherwise stratified shuffle.
+    if cv_config.get("temporal", False):
+        cv = TimeSeriesSplit(n_splits=cv_config["n_splits"])
+    else:
+        cv = StratifiedKFold(
+            n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
+        )
 
     prep = {
         **config["preprocessing"],
