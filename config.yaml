@@ -209,3 +209,5 @@ tuning:
 output:
   results_dir: "results"
   model_dir: "models"
+  # Prefix for the versioned Kaggle submission files (e.g. ETAI_Group_17_Version01.csv).
+  submission_prefix: "ETAI_Group_17"

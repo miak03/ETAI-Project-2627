@@ -1,6 +1,7 @@
 """Train, tune and compare classification pipelines; evaluate the best on the test set."""
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yaml
 import warnings
@@ -11,6 +12,7 @@ from sklearn.metrics import (
     average_precision_score,
     balanced_accuracy_score,
     f1_score,
+    precision_recall_curve,
     roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
@@ -77,6 +79,7 @@ def main():
 
     comparison = {}
     best_name, best_pipeline, best_score = None, None, -1.0
+    best_oof, best_y = None, None
 
     # Train, tune and cross-validate every model in config.
     for model_cfg in config["models"]:
@@ -94,7 +97,7 @@ def main():
             print(f"  tuning CV {selection}: {study.best_value:.4f}")
 
         # Estimate the model's performance with cross-validation.
-        fold_scores, _ = cross_validate_pipeline(pipeline, X_train, y_train, cv, metrics)
+        fold_scores, oof = cross_validate_pipeline(pipeline, X_train, y_train, cv, metrics)
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
         }
@@ -102,6 +105,7 @@ def main():
         print(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
         if mean > best_score:
             best_name, best_pipeline, best_score = name, pipeline, mean
+            best_oof, best_y = oof, y_train
 
     # Print and save the model comparison table.
     comparison_df = pd.DataFrame(comparison).T
@@ -118,9 +122,17 @@ def main():
 
     # Refit the best model on the full training set and evaluate it on the test set.
     print(f"\n=== Best model: {best_name} ===")
+
+    # F1-optimal decision threshold from the best model's out-of-fold predictions.
+    valid = ~np.isnan(best_oof)
+    precision, recall, thresholds = precision_recall_curve(best_y[valid], best_oof[valid])
+    f1_curve = 2 * precision * recall / (precision + recall)
+    best_threshold = float(thresholds[np.argmax(f1_curve[:-1])])
+    print(f"  F1-optimal threshold: {best_threshold:.4f}")
+
     best_pipeline.fit(X_train, y_train)
     y_prob = best_pipeline.predict_proba(X_test)[:, 1]
-    y_pred = best_pipeline.predict(X_test)
+    y_pred = (y_prob >= best_threshold).astype(int)
 
     test_metrics = {
         "roc_auc": roc_auc_score(y_test, y_prob),
@@ -132,10 +144,12 @@ def main():
     for m, v in test_metrics.items():
         print(f"  {m}: {v:.4f}")
 
-    # Persist the trained model and the test report.
+    # Persist the trained model, the threshold and the test report.
     save_model(best_pipeline, model_dir / "best_model.joblib")
+    (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
     with open(results_dir / "test_report.txt", "w") as f:
         f.write(f"best_model: {best_name}\n")
+        f.write(f"threshold: {best_threshold:.6f}\n")
         for m, v in test_metrics.items():
             f.write(f"{m}: {v:.4f}\n")
 

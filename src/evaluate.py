@@ -13,7 +13,7 @@ def cross_validate_pipeline(pipeline, X, y, cv, metrics: list):
     fold_scores = pd.DataFrame({m: scores[f"test_{m}"] for m in metrics})
     fold_scores["fold"] = range(1, len(fold_scores) + 1)
 
-    y_oof = np.empty(len(X))
+    y_oof = np.full(len(X), np.nan)
     for estimator, val_idx in zip(scores["estimator"], scores["indices"]["test"]):
         y_oof[val_idx] = estimator.predict_proba(X.iloc[val_idx])[:, 1]
     return fold_scores, y_oof

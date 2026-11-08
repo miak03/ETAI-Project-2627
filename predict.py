@@ -1,4 +1,5 @@
 """Batch-predict test.csv with the saved model and write the Kaggle submission."""
+import re
 from pathlib import Path
 
 import joblib
@@ -30,13 +31,26 @@ def main():
     test = clean_data(test, data_config, drop_blank_rows=False)
     test = add_features(test, config.get("feature_engineering", []))
 
-    # Hard label (0/1), matching the sample_submission structure.
-    y_pred = model.predict(test)
-    # If the competition metric is ROC-AUC, submit probabilities instead:
-    # y_pred = model.predict_proba(test)[:, 1]
+    # F1-optimal decision threshold fitted on training (default 0.5 if missing).
+    threshold_path = Path(output["results_dir"]) / "threshold.txt"
+    threshold = float(threshold_path.read_text().strip()) if threshold_path.exists() else 0.5
+
+    # Hard label (0/1) at that threshold, matching the sample_submission structure.
+    y_prob = model.predict_proba(test)[:, 1]
+    y_pred = (y_prob >= threshold).astype(int)
 
     submission = pd.DataFrame({"ID": ids, "repeat_purchase_90d": y_pred})
-    path = Path(output["results_dir"]) / "submission.csv"
+
+    # Versioned filename (e.g. ETAI_Group_17_Version01.csv); auto-increments.
+    prefix = output.get("submission_prefix", "submission")
+    results_dir = Path(output["results_dir"])
+    existing = [
+        int(m.group(1))
+        for f in results_dir.glob(f"{prefix}_Version*.csv")
+        if (m := re.search(r"_Version(\d+)", f.name))
+    ]
+    version = (max(existing) + 1) if existing else 1
+    path = results_dir / f"{prefix}_Version{version:02d}.csv"
     submission.to_csv(path, index=False)
     print(f"Saved {len(submission)} rows to {path}")
 
