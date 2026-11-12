@@ -25,6 +25,7 @@ from src.features import add_date_features, add_features
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
 from src.results import save_comparison, save_model
+from src.signal import detect_noise
 from src.tuning import tune_pipeline
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
@@ -40,8 +41,27 @@ def main():
     config = load_config()
     data_config = config["data"]
 
-    # Load raw data, clean, join extra features, add date features, sort by date.
+    # Everything logged below (printed AND kept) ends up in results/test_report.txt.
+    report = []
+
+    def log(msg: str = "") -> None:
+        print(msg)
+        report.append(msg)
+
+    log("=" * 70)
+    log("PIPELINE REPORT — ETAI-Project-2627 (Group 17)")
+    log("=" * 70)
+
+    # Load raw data and measure what cleaning fixes.
     data = load_data(data_config["path"])
+    target = data_config["target"]
+    drop_cols = data_config.get("drop_columns", [])
+    feat_cols = [c for c in data.columns if c not in {target, *drop_cols}]
+    n_rows = len(data)
+    n_blank = int(data[feat_cols].isna().all(axis=1).sum())
+    neg_cols = data_config.get("non_negative_columns", [])
+    neg_hits = {c: int((data[c] < 0).sum()) for c in neg_cols if (data[c] < 0).sum()}
+
     data = clean_data(data, data_config)
 
     join_features = data_config.get("join_features", [])
@@ -52,11 +72,26 @@ def main():
     if date_col and date_col in data.columns:
         data = data.sort_values(date_col, key=pd.to_datetime)
 
+    # Phase 1: cleaning + noise detection (MI permutation test).
+    noise_df = detect_noise(data, data_config)
+    noise_features = noise_df.loc[noise_df["is_noise"], "feature"].tolist()
+
+    log("\n--- Exploration & cleaning ---")
+    log(f"rows: {n_rows}")
+    log(f"blank rows dropped: {n_blank}")
+    log(f"negative values nulled: {neg_hits or 'none'}")
+    log(f"noise features (MI p-value > 0.05): {noise_features or 'none'}")
+
     X, y = split_features_target(data, data_config)
 
     # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
     X = add_features(X, fe_config)
+
+    log("\n--- Feature engineering ---")
+    log(f"row-wise features ({len(fe_config)}): "
+        + ", ".join(spec["name"] for spec in fe_config))
+    log("date features: purchase_dayofweek, purchase_month")
 
     # Hold out the latest purchases for the final (honest) evaluation.
     X_train, X_test, y_train, y_test = split_train_test(
@@ -86,12 +121,13 @@ def main():
 
     # Tune and cross-validate every model; keep the best by the selection metric.
     comparison = {}
+    tuning_params = {}
     best_name, best_pipeline, best_score = None, None, -1.0
     best_oof, best_y = None, None
 
     for model_cfg in config["models"]:
         name = model_cfg["name"]
-        print(f"\n=== {name} ===")
+        log(f"\n=== {name} ===")
         pipeline = build_pipeline(prep, model_cfg, selection_cfg)
 
         # Optional Optuna hyperparameter search.
@@ -101,21 +137,22 @@ def main():
                 pipeline, X_train, y_train, cv, selection, search_space,
                 tuning_cfg["n_trials"], tuning_cfg["random_state"],
             )
-            print(f"  tuning CV {selection}: {study.best_value:.4f}")
+            tuning_params[name] = study.best_params
+            log(f"  tuning CV {selection}: {study.best_value:.4f}")
 
         fold_scores, oof = cross_validate_pipeline(pipeline, X_train, y_train, cv, metrics)
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
         }
         mean = fold_scores[selection].mean()
-        print(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
+        log(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
         if mean > best_score:
             best_name, best_pipeline, best_score = name, pipeline, mean
             best_oof, best_y = oof, y_train
 
     comparison_df = pd.DataFrame(comparison).T
-    print("\n=== Model comparison (CV on train, mean ± std) ===")
-    print(comparison_df.to_string())
+    log("\n=== Model comparison (CV on train, mean ± std) ===")
+    log(comparison_df.to_string())
 
     output = config["output"]
     results_dir = Path(output["results_dir"])
@@ -131,8 +168,26 @@ def main():
     best_threshold = float(thresholds[np.argmax(f1_curve[:-1])])
 
     # Honest evaluation: fit the best model on train and evaluate on the held-out test.
-    print(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
+    log(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
     best_pipeline.fit(X_train, y_train)
+
+    # Feature-selection result of the final (best) pipeline.
+    log("\n--- Feature selection ---")
+    if selection_cfg.get("enabled", False):
+        support = best_pipeline.named_steps["select"].get_support()
+        ordered = prep["numeric_features"] + prep["categorical_features"]
+        kept = [name for name, s in zip(ordered, support) if s]
+        log(f"method: VoteSelector (RF + GBM + L1-LR), "
+            f"min_votes={selection_cfg.get('min_votes', 2)}")
+        log(f"kept {len(kept)} / {len(ordered)}: {', '.join(kept)}")
+    else:
+        log("feature selection: off")
+
+    # Tuning summary for the winner.
+    log("\n--- Tuning & best model ---")
+    if tuning_cfg.get("enabled", False) and best_name in tuning_params:
+        log(f"best params ({best_name}): {tuning_params[best_name]}")
+
     y_prob = best_pipeline.predict_proba(X_test)[:, 1]
     y_pred = (y_prob >= best_threshold).astype(int)
 
@@ -143,16 +198,9 @@ def main():
         "balanced_accuracy": balanced_accuracy_score(y_test, y_pred),
         "accuracy": accuracy_score(y_test, y_pred),
     }
+    log("\n--- Test evaluation (held-out, latest 20%) ---")
     for m, v in test_metrics.items():
-        print(f"  {m}: {v:.4f}")
-
-    # Persist the threshold and test report.
-    (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
-    with open(results_dir / "test_report.txt", "w") as f:
-        f.write(f"best_model: {best_name}\n")
-        f.write(f"threshold: {best_threshold:.6f}\n")
-        for m, v in test_metrics.items():
-            f.write(f"{m}: {v:.4f}\n")
+        log(f"  {m}: {v:.4f}")
 
     # Final model: refit on the full training data and write the Kaggle submission.
     best_pipeline.fit(X, y)
@@ -177,7 +225,11 @@ def main():
     version = (max(existing) + 1) if existing else 1
     submission_path = results_dir / f"{prefix}_Version{version:02d}.csv"
     submission.to_csv(submission_path, index=False)
-    print(f"\nSaved submission ({len(submission)} rows) to {submission_path}")
+    log(f"\nSaved submission ({len(submission)} rows) to {submission_path}")
+
+    # Persist the full report and the threshold.
+    (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
+    (results_dir / "test_report.txt").write_text("\n".join(report))
 
 
 if __name__ == "__main__":
