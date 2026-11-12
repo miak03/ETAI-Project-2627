@@ -1,5 +1,10 @@
-"""Train, tune and compare classification pipelines, evaluate the best on the test set,
-and write the Kaggle submission."""
+"""Train, tune and compare pipelines, evaluate the best on the test set, and write the
+Kaggle submission. Run with:
+
+    python main.py --task classification   # repeat_purchase_90d (default)
+    python main.py --task regression       # spend_next_90d (returners only)
+"""
+import argparse
 import re
 from pathlib import Path
 
@@ -14,13 +19,16 @@ from sklearn.metrics import (
     average_precision_score,
     balanced_accuracy_score,
     f1_score,
+    mean_absolute_error,
+    mean_squared_error,
     precision_recall_curve,
+    r2_score,
     roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
 
 from src.data import join_table, load_data, split_numeric_categorical
-from src.evaluate import cross_validate_pipeline
+from src.evaluate import EUR_SCORERS, cross_validate_pipeline
 from src.features import add_date_features, add_features
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
@@ -37,11 +45,39 @@ def load_config(path: str = "config.yaml") -> dict:
         return yaml.safe_load(file)
 
 
-def main():
-    config = load_config()
+def prepare_data(config: dict) -> pd.DataFrame:
+    """Load raw data, clean, join customer features, add date features, sort chronologically."""
+    data_config = config["data"]
+    data = load_data(data_config["path"])
+    data = clean_data(data, data_config)
+    join_features = data_config.get("join_features", [])
+    data = join_table(data, data_config.get("join_path"), data_config.get("join_key"), join_features)
+    date_col = data_config.get("date_column")
+    data = add_date_features(data, date_col)
+    if date_col and date_col in data.columns:
+        data = data.sort_values(date_col, key=pd.to_datetime)
+    return data
+
+
+def _make_cv(config: dict):
+    """Temporal (default) or stratified cross-validator."""
+    cv_config = config["cv"]
+    if cv_config.get("temporal", False):
+        return TimeSeriesSplit(n_splits=cv_config["n_splits"])
+    return StratifiedKFold(
+        n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
+    )
+
+
+def _feature_columns(data: pd.DataFrame, data_config: dict, target: str, extra_drop: list) -> pd.DataFrame:
+    """Split features/target using an overridden target + drop list."""
+    cfg = {**data_config, "target": target, "drop_columns": extra_drop}
+    return split_features_target(data, cfg)
+
+
+def run_classification(config: dict, data: pd.DataFrame):
     data_config = config["data"]
 
-    # Everything logged below (printed AND kept) ends up in results/test_report.txt.
     report = []
 
     def log(msg: str = "") -> None:
@@ -49,11 +85,9 @@ def main():
         report.append(msg)
 
     log("=" * 70)
-    log("PIPELINE REPORT — ETAI-Project-2627 (Group 17)")
+    log("PIPELINE REPORT — ETAI-Project-2627 (Group 17) · classification")
     log("=" * 70)
 
-    # Load raw data and measure what cleaning fixes.
-    data = load_data(data_config["path"])
     target = data_config["target"]
     drop_cols = data_config.get("drop_columns", [])
     feat_cols = [c for c in data.columns if c not in {target, *drop_cols}]
@@ -62,17 +96,6 @@ def main():
     neg_cols = data_config.get("non_negative_columns", [])
     neg_hits = {c: int((data[c] < 0).sum()) for c in neg_cols if (data[c] < 0).sum()}
 
-    data = clean_data(data, data_config)
-
-    join_features = data_config.get("join_features", [])
-    data = join_table(data, data_config.get("join_path"), data_config.get("join_key"), join_features)
-
-    date_col = data_config.get("date_column")
-    data = add_date_features(data, date_col)
-    if date_col and date_col in data.columns:
-        data = data.sort_values(date_col, key=pd.to_datetime)
-
-    # Phase 1: cleaning + noise detection (MI permutation test).
     noise_df = detect_noise(data, data_config)
     noise_features = noise_df.loc[noise_df["is_noise"], "feature"].tolist()
 
@@ -84,32 +107,22 @@ def main():
 
     X, y = split_features_target(data, data_config)
 
-    # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
     X = add_features(X, fe_config)
 
     log("\n--- Feature engineering ---")
-    log(f"row-wise features ({len(fe_config)}): "
-        + ", ".join(spec["name"] for spec in fe_config))
+    log(f"row-wise features ({len(fe_config)}): " + ", ".join(spec["name"] for spec in fe_config))
     log("date features: purchase_dayofweek, purchase_month")
 
-    # Hold out the latest purchases for the final (honest) evaluation.
     X_train, X_test, y_train, y_test = split_train_test(
         X, y, test_size=config["test_set"]["size"], temporal=True
     )
 
-    # Cross-validation used for model selection and tuning.
     cv_config = config["cv"]
     metrics = cv_config["metrics"]
     selection = cv_config["selection_metric"]
-    if cv_config.get("temporal", False):
-        cv = TimeSeriesSplit(n_splits=cv_config["n_splits"])
-    else:
-        cv = StratifiedKFold(
-            n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
-        )
+    cv = _make_cv(config)
 
-    # Auto-detect numeric vs categorical features by dtype.
     numeric_features, categorical_features = split_numeric_categorical(X, list(X.columns))
     prep = {
         **config["preprocessing"],
@@ -119,7 +132,6 @@ def main():
     selection_cfg = config.get("feature_selection", {})
     tuning_cfg = config.get("tuning", {})
 
-    # Tune and cross-validate every model; keep the best by the selection metric.
     comparison = {}
     tuning_params = {}
     best_name, best_pipeline, best_score = None, None, -1.0
@@ -130,7 +142,6 @@ def main():
         log(f"\n=== {name} ===")
         pipeline = build_pipeline(prep, model_cfg, selection_cfg)
 
-        # Optional Optuna hyperparameter search.
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
             pipeline, study = tune_pipeline(
@@ -140,7 +151,7 @@ def main():
             tuning_params[name] = study.best_params
             log(f"  tuning CV {selection}: {study.best_value:.4f}")
 
-        fold_scores, oof = cross_validate_pipeline(pipeline, X_train, y_train, cv, metrics)
+        fold_scores, oof = cross_validate_pipeline(pipeline, X_train, y_train, cv, {m: m for m in metrics})
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
         }
@@ -161,29 +172,24 @@ def main():
     model_dir.mkdir(exist_ok=True)
     save_comparison(comparison_df, results_dir / "comparison.csv")
 
-    # F1-optimal threshold from the best model's out-of-fold predictions.
     valid = ~np.isnan(best_oof)
     precision, recall, thresholds = precision_recall_curve(best_y[valid], best_oof[valid])
     f1_curve = 2 * precision * recall / (precision + recall)
     best_threshold = float(thresholds[np.argmax(f1_curve[:-1])])
 
-    # Honest evaluation: fit the best model on train and evaluate on the held-out test.
     log(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
     best_pipeline.fit(X_train, y_train)
 
-    # Feature-selection result of the final (best) pipeline.
     log("\n--- Feature selection ---")
     if selection_cfg.get("enabled", False):
         support = best_pipeline.named_steps["select"].get_support()
         ordered = prep["numeric_features"] + prep["categorical_features"]
         kept = [name for name, s in zip(ordered, support) if s]
-        log(f"method: VoteSelector (RF + GBM + L1-LR), "
-            f"min_votes={selection_cfg.get('min_votes', 2)}")
+        log(f"method: VoteSelector (RF + GBM + L1-LR), min_votes={selection_cfg.get('min_votes', 2)}")
         log(f"kept {len(kept)} / {len(ordered)}: {', '.join(kept)}")
     else:
         log("feature selection: off")
 
-    # Tuning summary for the winner.
     log("\n--- Tuning & best model ---")
     if tuning_cfg.get("enabled", False) and best_name in tuning_params:
         log(f"best params ({best_name}): {tuning_params[best_name]}")
@@ -202,15 +208,14 @@ def main():
     for m, v in test_metrics.items():
         log(f"  {m}: {v:.4f}")
 
-    # Final model: refit on the full training data and write the Kaggle submission.
     best_pipeline.fit(X, y)
     save_model(best_pipeline, model_dir / "best_model.joblib")
 
     test = load_data(data_config["test_path"])
     ids = test["ID"]
     test = clean_data(test, data_config, drop_blank_rows=False)
-    test = join_table(test, data_config.get("join_path"), data_config.get("join_key"), join_features)
-    test = add_date_features(test, date_col)
+    test = join_table(test, data_config.get("join_path"), data_config.get("join_key"), data_config.get("join_features", []))
+    test = add_date_features(test, data_config.get("date_column"))
     test = add_features(test, fe_config)
     test_prob = best_pipeline.predict_proba(test)[:, 1]
     test_pred = (test_prob >= best_threshold).astype(int)
@@ -227,9 +232,154 @@ def main():
     submission.to_csv(submission_path, index=False)
     log(f"\nSaved submission ({len(submission)} rows) to {submission_path}")
 
-    # Persist the full report and the threshold.
     (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
     (results_dir / "test_report.txt").write_text("\n".join(report))
+
+
+def run_regression(config: dict, data: pd.DataFrame):
+    data_config = config["data"]
+    reg_cfg = config["regression"]
+
+    report = []
+
+    def log(msg: str = "") -> None:
+        print(msg)
+        report.append(msg)
+
+    log("=" * 70)
+    log("REGRESSION REPORT — spend_next_90d (returners only)")
+    log("=" * 70)
+
+    # Train only on customers who actually returned and have observed spend.
+    returner = (data["repeat_purchase_90d"] == 1) & data["spend_next_90d"].notna()
+    data_reg = data[returner].copy()
+
+    log("\n--- Regression target ---")
+    log(f"training rows (returners with spend): {len(data_reg)}")
+    spend = data_reg["spend_next_90d"]
+    log(f"spend: median {spend.median():.0f} · mean {spend.mean():.0f} · max {spend.max():.0f}")
+    log(f"log-target (log1p): {reg_cfg.get('log_target', True)}")
+
+    # Features: everything except both targets and the ID/date columns.
+    X, y = _feature_columns(
+        data_reg, data_config, reg_cfg["target"],
+        ["ID", "customer_id", "repeat_purchase_90d", "purchase_date"],
+    )
+    fe_config = config.get("feature_engineering", [])
+    X = add_features(X, fe_config)
+
+    log_target = reg_cfg.get("log_target", True)
+    y_model = np.log1p(y) if log_target else y
+
+    X_train, X_test, y_train, y_test = split_train_test(
+        X, y_model, test_size=config["test_set"]["size"], temporal=True
+    )
+
+    cv = _make_cv(config)
+    metrics = reg_cfg["metrics"]
+    selection = reg_cfg["selection_metric"]
+    scorers = {m: EUR_SCORERS[m] for m in metrics}
+    selection_scorer = scorers[selection]
+
+    numeric_features, categorical_features = split_numeric_categorical(X, list(X.columns))
+    prep = {
+        **config["preprocessing"],
+        "numeric_features": numeric_features,
+        "categorical_features": categorical_features,
+    }
+    selection_cfg = reg_cfg.get("feature_selection", {})
+    tuning_cfg = reg_cfg.get("tuning", {})
+
+    comparison = {}
+    tuning_params = {}
+    best_name, best_pipeline, best_score = None, None, -float("inf")
+
+    for model_cfg in reg_cfg["models"]:
+        name = model_cfg["name"]
+        log(f"\n=== {name} ===")
+        pipeline = build_pipeline(prep, model_cfg, selection_cfg, target_type="continuous")
+
+        search_space = tuning_cfg.get("search_spaces", {}).get(name)
+        if tuning_cfg.get("enabled", False) and search_space:
+            pipeline, study = tune_pipeline(
+                pipeline, X_train, y_train, cv, selection_scorer, search_space,
+                tuning_cfg["n_trials"], tuning_cfg["random_state"],
+            )
+            tuning_params[name] = study.best_params
+            log(f"  tuning CV {selection}: {study.best_value:.4f}")
+
+        fold_scores, oof = cross_validate_pipeline(
+            pipeline, X_train, y_train, cv, scorers, regression=True
+        )
+        comparison[name] = {
+            m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
+        }
+        mean = fold_scores[selection].mean()
+        log(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
+        if mean > best_score:
+            best_name, best_pipeline, best_score = name, pipeline, mean
+
+    comparison_df = pd.DataFrame(comparison).T
+    log("\n=== Model comparison (CV on train, mean ± std) ===")
+    log(comparison_df.to_string())
+
+    output = reg_cfg.get("output", config["output"])
+    results_dir = Path(output["results_dir"])
+    model_dir = Path(output["model_dir"])
+    results_dir.mkdir(exist_ok=True)
+    model_dir.mkdir(exist_ok=True)
+    save_comparison(comparison_df, results_dir / "comparison_regression.csv")
+
+    log(f"\n=== Best regressor: {best_name} ===")
+    best_pipeline.fit(X_train, y_train)
+
+    log("\n--- Feature selection ---")
+    if selection_cfg.get("enabled", False):
+        support = best_pipeline.named_steps["select"].get_support()
+        ordered = prep["numeric_features"] + prep["categorical_features"]
+        kept = [name for name, s in zip(ordered, support) if s]
+        log(f"method: VoteSelector (RF + GBM + Lasso), min_votes={selection_cfg.get('min_votes', 2)}")
+        log(f"kept {len(kept)} / {len(ordered)}: {', '.join(kept)}")
+    else:
+        log("feature selection: off")
+
+    log("\n--- Tuning & best model ---")
+    if tuning_cfg.get("enabled", False) and best_name in tuning_params:
+        log(f"best params ({best_name}): {tuning_params[best_name]}")
+
+    # Evaluate on the held-out returners, back on the original EUR scale.
+    y_pred = best_pipeline.predict(X_test)
+    y_pred = np.expm1(y_pred) if log_target else y_pred
+    y_true = np.expm1(y_test) if log_target else y_test
+
+    log("\n--- Test evaluation (held-out returners, EUR) ---")
+    log(f"  RMSE: {np.sqrt(mean_squared_error(y_true, y_pred)):.2f}")
+    log(f"  MAE: {mean_absolute_error(y_true, y_pred):.2f}")
+    log(f"  R²: {r2_score(y_true, y_pred):.4f}")
+
+    # Refit on all returners and save the model (coherence: applied only to returners).
+    best_pipeline.fit(X, y_model)
+    save_model(best_pipeline, model_dir / "best_regressor.joblib")
+    log(f"\nSaved regression model to {model_dir / 'best_regressor.joblib'}")
+
+    (results_dir / "regression_report.txt").write_text("\n".join(report))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Run the classification or regression pipeline.")
+    parser.add_argument(
+        "--task", choices=["classification", "regression"], default="classification",
+        help="which pipeline to run (default: classification)",
+    )
+    args = parser.parse_args()
+
+    config = load_config()
+    data = prepare_data(config)
+
+    if args.task == "regression":
+        run_regression(config, data)
+    else:
+        run_classification(config, data)
 
 
 if __name__ == "__main__":
