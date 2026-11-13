@@ -5,6 +5,7 @@ data:
   date_column: "purchase_date"
   target: "repeat_purchase_90d"
   id_column: "ID"
+  customer_column: "customer_id"
   # Training data only: drop exact duplicate rows (identical in every column except the ID).
   drop_duplicates: true
   # Keep IDs and future targets out of the model features.
@@ -147,6 +148,14 @@ cv:
     - "balanced_accuracy"
     - "accuracy"
   selection_metric: "roc_auc"
+
+training:
+  # Weight each training row by 1 / (rows of its customer in the training part), final model only.
+  customer_weighting: false
+
+evaluation:
+  # Also report the scores weighted by 1 / (rows of the customer) and without the N biggest customers.
+  top_customers: 10
 
 models:
   - name: "logistic_regression"

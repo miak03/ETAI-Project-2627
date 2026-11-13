@@ -13,6 +13,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler, TargetEncoder
+from sklearn.utils.validation import has_fit_parameter
 
 
 class ClipOutliers(BaseEstimator, TransformerMixin):
@@ -106,8 +107,31 @@ def build_model(model_config: dict):
     return classes[name](**params)
 
 
-def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None) -> Pipeline:
-    """Full pipeline: preprocess -> (optional) feature selection -> model."""
+class CustomerWeightedPipeline(Pipeline):
+    """Pipeline that weights each training row by 1 / (rows of its customer in the training part).
+
+    The weights go to the final model only (not the feature selector) and are recomputed on every
+    fit, so they only use the rows the pipeline is trained on (leak-safe). `customer_column` must
+    be a column of X; the preprocessor ignores it, so it never becomes a feature.
+    """
+
+    def __init__(self, steps, *, memory=None, verbose=False, customer_column=None):
+        super().__init__(steps, memory=memory, verbose=verbose)
+        self.customer_column = customer_column
+
+    def fit(self, X, y=None, **params):
+        if self.customer_column and has_fit_parameter(self.steps[-1][1], "sample_weight"):
+            counts = X[self.customer_column].map(X[self.customer_column].value_counts())
+            weights = 1.0 / counts.to_numpy()
+            params[f"{self.steps[-1][0]}__sample_weight"] = weights * len(weights) / weights.sum()
+        return super().fit(X, y, **params)
+
+
+def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
+                   customer_column: str | None = None) -> Pipeline:
+    """Full pipeline: preprocess -> (optional) feature selection -> model.
+
+    Pass customer_column to weight training rows by 1 / (rows of that customer)."""
     steps = [
         ("prep", build_preprocessor(
             preprocessing_config,
@@ -121,4 +145,4 @@ def build_pipeline(preprocessing_config: dict, model_config: dict, selection_con
             random_state=selection_config.get("random_state", 42),
         )))
     steps.append(("model", build_model(model_config)))
-    return Pipeline(steps)
+    return CustomerWeightedPipeline(steps, customer_column=customer_column)

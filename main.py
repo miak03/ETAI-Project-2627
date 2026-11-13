@@ -20,7 +20,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import StratifiedKFold
 
 from src.data import join_table, load_data, split_numeric_categorical
-from src.evaluate import cross_validate_pipeline
+from src.evaluate import cross_validate_pipeline, customer_report, f1_optimal_threshold
 from src.features import add_date_features, add_features
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
@@ -55,6 +55,9 @@ def main():
 
     dates = pd.to_datetime(data[date_col]).reset_index(drop=True)  # aligned with X (same order)
     X, y = split_features_target(data, data_config)
+    # Customer ids stay in X only for weighting/evaluation; the preprocessor never uses them as a feature.
+    customer_col = data_config["customer_column"]
+    X[customer_col] = data[customer_col].to_numpy()
 
     # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
@@ -84,7 +87,8 @@ def main():
         )
 
     # Auto-detect numeric vs categorical features by dtype.
-    numeric_features, categorical_features = split_numeric_categorical(X, list(X.columns))
+    feature_columns = [c for c in X.columns if c != customer_col]
+    numeric_features, categorical_features = split_numeric_categorical(X, feature_columns)
     prep = {
         **config["preprocessing"],
         "numeric_features": numeric_features,
@@ -92,6 +96,10 @@ def main():
     }
     selection_cfg = config.get("feature_selection", {})
     tuning_cfg = config.get("tuning", {})
+    weight_column = customer_col if config.get("training", {}).get("customer_weighting", False) else None
+    counts = X[customer_col].value_counts()  # rows per customer, used only to weight the evaluation
+    top_n = config["evaluation"]["top_customers"]
+    customer_scores = {}
 
     # Tune and cross-validate every model; keep the best by the selection metric.
     comparison = {}
@@ -101,7 +109,7 @@ def main():
     for model_cfg in config["models"]:
         name = model_cfg["name"]
         print(f"\n=== {name} ===")
-        pipeline = build_pipeline(prep, model_cfg, selection_cfg)
+        pipeline = build_pipeline(prep, model_cfg, selection_cfg, weight_column)
 
         # Optional Optuna hyperparameter search.
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
@@ -116,6 +124,9 @@ def main():
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
         }
+        customer_scores[name] = customer_report(
+            y_train, oof, f1_optimal_threshold(y_train.to_numpy(), oof), X_train[customer_col], counts, top_n
+        )
         mean = fold_scores[selection].mean()
         print(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
         if mean > best_score:
@@ -132,12 +143,13 @@ def main():
     results_dir.mkdir(exist_ok=True)
     model_dir.mkdir(exist_ok=True)
     save_comparison(comparison_df, results_dir / "comparison.csv")
+    customer_df = pd.DataFrame(customer_scores).T
+    print(f"\n=== Out-of-fold scores: plain, customer-weighted, without the {top_n} biggest customers ===")
+    print(customer_df.round(4).to_string())
+    save_comparison(customer_df, results_dir / "comparison_customers.csv")
 
     # F1-optimal threshold from the best model's out-of-fold predictions.
-    valid = ~np.isnan(best_oof)
-    precision, recall, thresholds = precision_recall_curve(best_y[valid], best_oof[valid])
-    f1_curve = 2 * precision * recall / (precision + recall)
-    best_threshold = float(thresholds[np.argmax(f1_curve[:-1])])
+    best_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)
 
     # Honest evaluation: fit the best model on train and evaluate on the held-out test.
     print(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
@@ -154,6 +166,8 @@ def main():
     }
     for m, v in test_metrics.items():
         print(f"  {m}: {v:.4f}")
+    holdout_customers = customer_report(y_test, y_prob, best_threshold, X_test[customer_col], counts, top_n)
+    print("  customer view:", {m: round(v, 4) for m, v in holdout_customers.items()})
 
     # Persist the threshold and test report.
     (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
