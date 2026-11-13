@@ -137,6 +137,9 @@ cv:
   n_splits: 5
   # Time-series CV: no shuffle, so a fold never sees future purchases.
   temporal: true
+  # Labels look 90 days ahead and the Kaggle test starts 98 days after the train ends: a fold (and
+  # the internal held-out test) never trains on purchases in the gap_days before its validation period.
+  gap_days: 98
   metrics:
     - "roc_auc"
     - "average_precision"

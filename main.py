@@ -17,7 +17,7 @@ from sklearn.metrics import (
     precision_recall_curve,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
+from sklearn.model_selection import StratifiedKFold
 
 from src.data import join_table, load_data, split_numeric_categorical
 from src.evaluate import cross_validate_pipeline
@@ -25,6 +25,7 @@ from src.features import add_date_features, add_features
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
 from src.results import save_comparison, save_model
+from src.splits import date_gap_holdout, date_gap_splits, describe_splits
 from src.tuning import tune_pipeline
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
@@ -52,23 +53,31 @@ def main():
     if date_col and date_col in data.columns:
         data = data.sort_values(date_col, key=pd.to_datetime)
 
+    dates = pd.to_datetime(data[date_col]).reset_index(drop=True)  # aligned with X (same order)
     X, y = split_features_target(data, data_config)
 
     # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
     X = add_features(X, fe_config)
 
-    # Hold out the latest purchases for the final (honest) evaluation.
-    X_train, X_test, y_train, y_test = split_train_test(
-        X, y, test_size=config["test_set"]["size"], temporal=True
-    )
+    cv_config = config["cv"]
+    gap_days = cv_config.get("gap_days", 0)
+
+    # Hold out the latest purchases for the final (honest) evaluation; the gap_days before it are
+    # dropped from the training side.
+    train_idx, test_idx = date_gap_holdout(dates, config["test_set"]["size"], gap_days)
+    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+    y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+    dates_train = dates.iloc[train_idx].reset_index(drop=True)
 
     # Cross-validation used for model selection and tuning.
-    cv_config = config["cv"]
     metrics = cv_config["metrics"]
     selection = cv_config["selection_metric"]
     if cv_config.get("temporal", False):
-        cv = TimeSeriesSplit(n_splits=cv_config["n_splits"])
+        cv = date_gap_splits(dates_train, cv_config["n_splits"], gap_days)
+        print("\n=== Splits (date ranges and row counts) ===")
+        print(describe_splits(cv, dates_train).to_string(index=False))
+        print(describe_splits([(train_idx, test_idx)], dates, ["holdout"]).to_string(index=False, header=False))
     else:
         cv = StratifiedKFold(
             n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
