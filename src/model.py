@@ -105,6 +105,10 @@ class VoteSelector(BaseEstimator, TransformerMixin):
             + (np.abs(lasso.coef_[0]) > 1e-8).astype(int)
         )
         self.support_ = self.votes_ >= self.min_votes
+        if not self.support_.any():
+            # Small folds can leave nobody above the vote threshold: keep the best-voted feature
+            # (ties broken by the forest importance) so the model always has something to fit.
+            self.support_[np.argmax(self.votes_ + forest.feature_importances_)] = True
         return self
 
     def transform(self, X):
