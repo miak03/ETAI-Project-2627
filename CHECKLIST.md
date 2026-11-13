@@ -16,11 +16,13 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
 - ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
 - 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; still missing `shap`/`matplotlib` (Phase 5).
-- ✅ Model-assessment strategy — temporal: rows sorted by `purchase_date`, latest 20% held out, `TimeSeriesSplit` CV (no shuffle).
+- ✅ Model-assessment strategy — temporal with a 98-day gap (`src/splits.py`, `cv.gap_days`): rows sorted by `purchase_date`, latest 20% held out, expanding-window CV; folds and holdout never train on the 98 days before their validation period; same folds for tuning and out-of-fold predictions.
 
 ## Phase 1 — Exploration & cleaning (3 points)
 - ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `eda.ipynb`.
-- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` drops the 65 blank rows and nulls impossible negatives.
+- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives); drops `random_noise`, `Total Liquido`, `Total a Pagar`, `commercial_zone`, `payment_type`; categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
+- ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
+- ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, off).
 - ✅ Document every cleaning decision with its rationale — `eda.ipynb` §5.
 - ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `eda.ipynb` §6.
 

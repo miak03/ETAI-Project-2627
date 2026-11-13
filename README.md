@@ -43,7 +43,24 @@ python main.py
 
 ## Assessment strategy
 
-The `test.csv` rows are *later* purchases, so the pipeline respects temporal order: rows are sorted by `purchase_date`, the latest 20% is held out as the test set, and cross-validation uses `TimeSeriesSplit` (no shuffling). This keeps the evaluation honest under any behaviour drift over time.
+The `test.csv` rows are *later* purchases (they start 98 days after the training data ends), and the labels look 90 days ahead. The pipeline therefore validates by date, not by row count (`src/splits.py`):
+
+- Rows are sorted by `purchase_date`. The latest 20% is the internal held-out test.
+- Cross-validation is an expanding window with `cv.n_splits` folds: fold *i* trains on all purchases before `cut_i − cv.gap_days` (98 days) and validates on the period after `cut_i`. A fold never trains on purchases whose 90-day label window overlaps its validation period.
+- The held-out test gets the same gap: the 98 days before it are dropped from the training side.
+- The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `main.py` prints the date range and row count of every fold.
+- Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (off by default: no clear gain in CV).
+
+## Cleaning (summary)
+
+Implemented in `clean_data` and configured in `config.yaml`; rationale in `eda.ipynb`:
+
+- Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates found are all blank rows). `test.csv` rows are never dropped.
+- `prior_mean_purchase_value` is recomputed as `prior_total_spend / prior_purchase_count` where it is inconsistent (corrupted, 1e9 placeholders or sign-flipped); this uses only the row itself, so it also applies to the test rows.
+- Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` + the current purchase; `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
+- Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). `commercial_zone` (21% of test rows are in zones unseen in train) and `payment_type` are dropped too.
+- Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
 
 ## Evaluation metric
 
