@@ -204,6 +204,8 @@ tuning:
   enabled: true
   n_trials: 30
   random_state: 42
+  # Parallel CV folds inside the tuning (RF / XGBoost / LightGBM already use all cores themselves).
+  n_jobs: 1
   search_spaces:
     logistic_regression:
       model__C: {type: float, low: 0.001, high: 10.0, log: true}
@@ -237,6 +239,15 @@ tuning:
       model__min_child_samples: {type: int, low: 5, high: 200, log: true}
       model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
       select__min_votes: {type: int, low: 1, high: 3}
+
+# Optional honest estimate of "tune with Optuna, then refit" (slow; the final model is not affected).
+# Every outer date-gap fold is tuned on inner date-gap folds built from its own training rows.
+nested_cv:
+  enabled: false
+  n_trials: 15
+  models: ["logistic_regression", "random_forest", "lightgbm"]
+  # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
+  min_inner_train_rows: 300
 
 output:
   results_dir: "results"

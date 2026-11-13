@@ -1,6 +1,7 @@
 """Train, tune and compare classification pipelines, evaluate the best on the test set,
 and write the Kaggle submission."""
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,7 @@ from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
 from src.results import save_comparison, save_model
 from src.splits import date_gap_holdout, date_gap_splits, describe_splits
-from src.tuning import tune_pipeline
+from src.tuning import nested_cross_validate, summarize_nested, tune_pipeline
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
@@ -102,7 +103,7 @@ def main():
     customer_scores = {}
 
     # Tune and cross-validate every model; keep the best by the selection metric.
-    comparison = {}
+    comparison, normal_cv = {}, {}
     best_name, best_pipeline, best_score = None, None, -1.0
     best_oof, best_y = None, None
 
@@ -116,7 +117,7 @@ def main():
         if tuning_cfg.get("enabled", False) and search_space:
             pipeline, study = tune_pipeline(
                 pipeline, X_train, y_train, cv, selection, search_space,
-                tuning_cfg["n_trials"], tuning_cfg["random_state"],
+                tuning_cfg["n_trials"], tuning_cfg["random_state"], tuning_cfg.get("n_jobs", 1),
             )
             print(f"  tuning CV {selection}: {study.best_value:.4f}")
 
@@ -128,6 +129,7 @@ def main():
             y_train, oof, f1_optimal_threshold(y_train.to_numpy(), oof), X_train[customer_col], counts, top_n
         )
         mean = fold_scores[selection].mean()
+        normal_cv[name] = mean
         print(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
         if mean > best_score:
             best_name, best_pipeline, best_score = name, pipeline, mean
@@ -147,6 +149,38 @@ def main():
     print(f"\n=== Out-of-fold scores: plain, customer-weighted, without the {top_n} biggest customers ===")
     print(customer_df.round(4).to_string())
     save_comparison(customer_df, results_dir / "comparison_customers.csv")
+
+    # Optional nested CV: honest estimate of "tune, then refit" per model (does not affect the final model).
+    nested_cfg = config.get("nested_cv", {})
+    if nested_cfg.get("enabled", False) and cv_config.get("temporal", False):
+        nested_folds = []
+        for model_cfg in config["models"]:
+            name = model_cfg["name"]
+            if name not in nested_cfg["models"]:
+                continue
+            start = time.time()
+            nested_folds.append(nested_cross_validate(
+                build_pipeline(prep, model_cfg, selection_cfg, weight_column),  # same untuned pipeline
+                X_train, y_train, dates_train, cv, metrics, selection, tuning_cfg["search_spaces"][name],
+                nested_cfg["n_trials"], tuning_cfg["random_state"], cv_config["n_splits"], gap_days,
+                tuning_cfg.get("n_jobs", 1), nested_cfg.get("min_inner_train_rows", 300), name,
+            ))
+            print(f"\n  nested CV {name}: {time.time() - start:.0f}s")
+        nested_folds = pd.concat(nested_folds, ignore_index=True)
+        nested_df = summarize_nested(nested_folds, selection, normal_cv)
+        print(f"\n=== Nested CV ({selection}; outer = date-gap folds, inner tuning {nested_cfg['n_trials']} trials) ===")
+        print(nested_df.round(4).to_string(index=False))
+        reduced = nested_folds[nested_folds.inner_splits < cv_config["n_splits"]]
+        if len(reduced):
+            print("  outer folds with fewer inner splits than cv.n_splits (small training part):")
+            print(reduced[["model", "outer_fold", "train_rows", "inner_splits"]].to_string(index=False))
+        normal_order = list(nested_df.sort_values("rank_normal").model)
+        nested_order = list(nested_df.model)
+        print("  ranking (nested outer score):", " > ".join(nested_order))
+        print("  ranking (normal CV):         ", " > ".join(normal_order))
+        print("  -> the ranking", "is the same." if nested_order == normal_order else "DIFFERS from the normal run.")
+        nested_df.to_csv(results_dir / "nested_cv.csv", index=False)
+        nested_folds.to_csv(results_dir / "nested_cv_folds.csv", index=False)
 
     # F1-optimal threshold from the best model's out-of-fold predictions.
     best_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)

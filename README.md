@@ -62,6 +62,19 @@ Implemented in `clean_data` and configured in `config.yaml`; rationale in `eda.i
 - `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). `commercial_zone` (21% of test rows are in zones unseen in train) and `payment_type` are dropped too.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
 
+## Nested cross-validation (optional)
+
+The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
+
+Switch it on in `config.yaml` (`nested_cv.enabled: true`; the models and `n_trials` are set there too) and run `python main.py`. It runs after the normal comparison and does nothing when disabled.
+
+- **How:** for every outer date-gap fold (the normal CV folds), inner date-gap folds (same splitter and `gap_days`) are built from the outer-training rows only; Optuna tunes on them, the best pipeline is refit on the outer-training rows and scored on the outer-validation rows. It uses exactly the same pipeline as the normal run. If an inner fold would have fewer than `min_inner_train_rows` (300) training rows or a single class, fewer inner splits are used for that outer fold (the first, small outer fold may get none and is then scored untuned); this is printed.
+- **Time:** about 260 model fits per model with the default 15 trials and 5 folds, roughly 10–20 minutes in total for the three default models on a laptop (`tuning.n_jobs` runs the tuning folds in parallel; RF / XGBoost / LightGBM already use all cores themselves).
+- **Output:** a table per model, printed and saved to `results/nested_cv.csv` (per outer fold details, i.e. rows, date ranges, inner splits, scores and chosen hyperparameters, in `results/nested_cv_folds.csv`):
+  - `outer_mean` / `outer_std`: the honest score (mean ± std over the outer folds) and `rank_outer` the ranking by it.
+  - `inner_mean`: the best tuning score found inside the outer folds; `optimism` = inner − outer on the tuned folds. A positive value means tuning over-promises. Note the inner folds cover older periods and smaller training sets than the outer folds, so a negative value does not mean there is no optimism, it mostly reflects that difference.
+  - `normal_cv` / `rank_normal`: the score and rank from the normal CV, and the run says whether the ranking of the models survives.
+
 ## Evaluation metric
 
 The classifier is selected and scored with **ROC-AUC**. The positive class (`repeat_purchase_90d = 1`) is only slightly imbalanced (~56%), but ROC-AUC is preferred over accuracy because:
