@@ -22,6 +22,13 @@ data:
       numerator: "prior_total_spend"
       denominator: "prior_purchase_count"
       tolerance: 0.01
+  # Dropped after feature engineering (the engineered ratios still use them):
+  # Total Liquido = Bruto - Desc_ Linha - Desc_ Global and Total a Pagar = Liquido + Imp_ exactly.
+  drop_after_features:
+    - "Total Liquido"
+    - "Total a Pagar"
+    - "commercial_zone"   # 97% one zone in train; 21% of test rows are in zones unseen in train
+    - "payment_type"      # 3 test levels unseen in train; never kept by the feature selector
   # Row-wise validity rules; a value outside them is set to NaN (train and test, uses only the row).
   # Valid range is [min_value, max_value); at_least / at_most compare with another column
   # (at_most with a list = sum of those columns).
@@ -56,7 +63,11 @@ test_set:
 
 preprocessing:
   numeric_strategy: "median"
-  categorical_strategy: "most_frequent"
+  # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
+  categorical_strategy: "constant"
+  categorical_fill_value: "missing"
+  # Group categorical levels with fewer training rows than this into "other" (fitted per fold); null = off.
+  min_level_count: 30
   random_state: 42
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01

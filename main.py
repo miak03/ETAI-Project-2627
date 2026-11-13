@@ -61,7 +61,7 @@ def main():
 
     # Row-wise engineered features.
     fe_config = config.get("feature_engineering", [])
-    X = add_features(X, fe_config)
+    X = add_features(X, fe_config).drop(columns=data_config.get("drop_after_features", []))
 
     cv_config = config["cv"]
     gap_days = cv_config.get("gap_days", 0)
