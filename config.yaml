@@ -244,8 +244,8 @@ tuning:
 # Every outer date-gap fold is tuned on inner date-gap folds built from its own training rows.
 nested_cv:
   enabled: false
-  n_trials: 15
-  models: ["logistic_regression", "random_forest", "lightgbm"]
+  n_trials: 30
+  models: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
   # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
   min_inner_train_rows: 300
 
