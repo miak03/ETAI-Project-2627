@@ -54,7 +54,6 @@ data:
   join_key: "customer_id"
   join_features:
     - "customer_since_year"
-    - "country_or_region"
     - "commercial_region"
     - "island"
 
