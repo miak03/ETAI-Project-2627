@@ -83,8 +83,7 @@ class LogColumns(BaseEstimator, TransformerMixin):
 
 def build_preprocessor(preprocessing_config: dict, numeric_features: list, categorical_features: list,
                        target_type: str = "binary") -> ColumnTransformer:
-    """Numeric: median impute + winsorize + robust scale.
-    Categorical: impute + (group rare levels) + target encode.
+    """Numeric: median impute + winsorize + robust scale. Categorical: impute + (group rare levels) + target encode.
 
     `target_type` is "binary" (classification) or "continuous" (regression): it picks the
     TargetEncoder mode and the internal cross-fitting splitter (StratifiedKFold vs KFold).
@@ -106,6 +105,7 @@ def build_preprocessor(preprocessing_config: dict, numeric_features: list, categ
         )),
         ("scale", RobustScaler()),
     ])
+
     # "constant" imputes missing categories as their own level (categorical_fill_value).
     categorical_steps = [
         ("impute", SimpleImputer(
@@ -117,6 +117,7 @@ def build_preprocessor(preprocessing_config: dict, numeric_features: list, categ
         categorical_steps.append(("group", RareLevelGrouper(min_count=preprocessing_config["min_level_count"])))
     categorical_steps.append(("encode", TargetEncoder(target_type=target_type, cv=cv)))
     categorical_pipeline = Pipeline(categorical_steps)
+
     return ColumnTransformer([
         ("numeric", numeric_pipeline, numeric_features),
         ("categorical", categorical_pipeline, categorical_features),
@@ -165,7 +166,7 @@ class VoteSelector(BaseEstimator, TransformerMixin):
         return self
 
     def transform(self, X):
-        if isinstance(X, __import__("pandas").DataFrame):
+        if isinstance(X, pd.DataFrame):
             return X.loc[:, self.support_]
         return X[:, self.support_]
 

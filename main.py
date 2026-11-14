@@ -28,14 +28,14 @@ from sklearn.metrics import (
     r2_score,
     roc_auc_score,
 )
-from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
+from sklearn.model_selection import StratifiedKFold
 
 from src.data import join_table, load_data, split_numeric_categorical
-from src.evaluate import EUR_SCORERS, RAW_EUR_SCORERS, cross_validate_pipeline, customer_report, f1_optimal_threshold
+from src.evaluate import EUR_SCORERS, RAW_EUR_SCORERS, cross_validate_pipeline, customer_report
 from src.features import add_date_features, add_features
 from src.customer_features import CustomerRepeatRate
 from src.model import build_pipeline
-from src.preprocessing import clean_data, split_features_target, split_train_test
+from src.preprocessing import clean_data, split_features_target
 from src.results import save_comparison, save_model
 from src.signal import detect_noise
 from src.splits import date_gap_holdout, date_gap_splits, describe_splits
@@ -50,34 +50,45 @@ def load_config(path: str = "config.yaml") -> dict:
         return yaml.safe_load(file)
 
 
-def prepare_data(config: dict) -> pd.DataFrame:
-    """Load raw data, clean, join customer features, add date features, sort chronologically."""
+def prepare_data(config: dict):
+    """Load raw data, clean, join customer features, add date features, sort chronologically.
+
+    Returns (data, clean_stats) where clean_stats counts what cleaning fixed on the raw data.
+    """
     data_config = config["data"]
     data = load_data(data_config["path"])
-    data = clean_data(data, data_config)
+
+    # Measured on the RAW data, before cleaning removes anything.
+    target = data_config["target"]
+    drop_cols = data_config.get("drop_columns", [])
+    feat_cols = [c for c in data.columns if c not in {target, *drop_cols}]
+    n_raw = len(data)
+    n_blank = int(data[feat_cols].isna().all(axis=1).sum())
+    neg_cols = data_config.get("non_negative_columns", [])
+    neg_hits = {c: int((data[c] < 0).sum()) for c in neg_cols if (data[c] < 0).sum()}
+
+    rule_stats = {}   # what every cleaning rule changed (duplicates, recomputed / filled / invalid values, ...)
+    data = clean_data(data, data_config, stats=rule_stats)
     join_features = data_config.get("join_features", [])
     data = join_table(data, data_config.get("join_path"), data_config.get("join_key"), join_features)
     date_col = data_config.get("date_column")
     data = add_date_features(data, date_col)
     if date_col and date_col in data.columns:
         data = data.sort_values(date_col, key=pd.to_datetime)
-    return data
+    return data, {"n_raw": n_raw, "n_blank": n_blank, "neg_hits": neg_hits, **rule_stats}
 
 
-def log_cleaning(config: dict, log) -> None:
+def log_cleaning(clean_stats: dict, log) -> None:
     """Log what every cleaning rule changed, counted on the RAW training data (before cleaning)."""
-    data_config = config["data"]
-    stats = {}
-    clean_data(load_data(data_config["path"]), data_config, stats=stats)
     nonzero = lambda d: {k: v for k, v in d.items() if v} or "none"
-    log(f"raw rows: {stats['rows_in']}")
-    log(f"exact duplicate rows dropped: {stats['duplicate_rows']}")
-    log(f"blank rows dropped: {stats['blank_rows']}")
-    log(f"rows after cleaning: {stats['rows_in'] - stats['duplicate_rows'] - stats['blank_rows']}")
-    log(f"values recomputed from the row (inconsistent): {nonzero(stats['recomputed_values'])}")
-    log(f"missing values filled from the row: {nonzero(stats['filled_values'])}")
-    log(f"invalid values set to missing (row constraints): {nonzero(stats['invalid_values'])}")
-    log(f"negative values set to missing: {nonzero(stats['negative_values'])}")
+    log(f"raw rows: {clean_stats['rows_in']}")
+    log(f"exact duplicate rows dropped: {clean_stats['duplicate_rows']}")
+    log(f"blank rows dropped: {clean_stats['blank_rows']}")
+    log(f"rows after cleaning: {clean_stats['rows_in'] - clean_stats['duplicate_rows'] - clean_stats['blank_rows']}")
+    log(f"values recomputed from the row (inconsistent): {nonzero(clean_stats['recomputed_values'])}")
+    log(f"missing values filled from the row: {nonzero(clean_stats['filled_values'])}")
+    log(f"invalid values set to missing (row constraints): {nonzero(clean_stats['invalid_values'])}")
+    log(f"negative values set to missing: {nonzero(clean_stats['negative_values'])}")
 
 
 def _customer_levels(prep_config: dict, customer_col: str) -> dict | None:
@@ -89,14 +100,28 @@ def _customer_levels(prep_config: dict, customer_col: str) -> dict | None:
             "customer_column": customer_col}
 
 
-def _make_cv(config: dict):
-    """Temporal (default) or stratified cross-validator."""
+def _f1_threshold(y, prob) -> float:
+    """Probability threshold that maximises F1 (NaN predictions are ignored)."""
+    valid = ~np.isnan(prob)
+    precision, recall, thresholds = precision_recall_curve(y[valid], prob[valid])
+    f1_curve = 2 * precision * recall / (precision + recall)
+    return float(thresholds[np.argmax(f1_curve[:-1])])
+
+
+def _split_and_cv(config: dict, dates: pd.Series):
+    """Return (cv, train_idx, test_idx) for the config's temporal (date-gap) or stratified split."""
     cv_config = config["cv"]
+    gap_days = cv_config.get("gap_days", 0)
     if cv_config.get("temporal", False):
-        return TimeSeriesSplit(n_splits=cv_config["n_splits"])
-    return StratifiedKFold(
-        n_splits=cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"]
-    )
+        train_idx, test_idx = date_gap_holdout(dates, config["test_set"]["size"], gap_days)
+        dates_train = dates.iloc[train_idx].reset_index(drop=True)
+        cv = date_gap_splits(dates_train, cv_config["n_splits"], gap_days)
+    else:
+        idx = np.arange(len(dates))
+        split = int(len(idx) * (1 - config["test_set"]["size"]))
+        train_idx, test_idx = idx[:split], idx[split:]
+        cv = StratifiedKFold(cv_config["n_splits"], shuffle=True, random_state=cv_config["random_state"])
+    return cv, train_idx, test_idx
 
 
 def _feature_specs(config: dict, task_config: dict | None = None) -> list:
@@ -116,7 +141,7 @@ def _feature_columns(data: pd.DataFrame, data_config: dict, target: str, extra_d
     return split_features_target(data, cfg)
 
 
-def run_classification(config: dict, data: pd.DataFrame):
+def run_classification(config: dict, data: pd.DataFrame, clean_stats: dict):
     data_config = config["data"]
 
     report = []
@@ -129,12 +154,11 @@ def run_classification(config: dict, data: pd.DataFrame):
     log("PIPELINE REPORT — ETAI-Project-2627 (Group 17) · classification")
     log("=" * 70)
 
-    target = data_config["target"]
     noise_df = detect_noise(data, data_config)
     noise_features = noise_df.loc[noise_df["is_noise"], "feature"].tolist()
 
     log("\n--- Exploration & cleaning ---")
-    log_cleaning(config, log)
+    log_cleaning(clean_stats, log)
     log(f"noise features (MI p-value > 0.05): {noise_features or 'none'}")
 
     date_col = data_config.get("date_column")
@@ -171,15 +195,17 @@ def run_classification(config: dict, data: pd.DataFrame):
     # Cross-validation used for model selection and tuning.
     metrics = cv_config["metrics"]
     selection = cv_config["selection_metric"]
-    if cv_config.get("temporal", False):
-        cv = date_gap_splits(dates_train, cv_config["n_splits"], gap_days)
+    cv, train_idx, test_idx = _split_and_cv(config, dates)
+    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+    y_train, y_test = y.iloc[train_idx], y.iloc[test_idx]
+    gap_days = cv_config.get("gap_days", 0)
+    dates_train = dates.iloc[train_idx].reset_index(drop=True)
+    if isinstance(cv, list):
         log("\n=== Splits (date ranges and row counts) ===")
         log(describe_splits(cv, dates_train).to_string(index=False))
         log(describe_splits([(train_idx, test_idx)], dates, ["holdout"]).to_string(index=False, header=False))
-    else:
-        cv = _make_cv(config)
 
-    # Auto-detect numeric vs categorical features by dtype (the customer id is not a feature).
+    # Auto-detect numeric vs categorical features by dtype (the customer id and date are not features).
     feature_columns = [c for c in X.columns if c not in (customer_col, date_col)]
     numeric_features, categorical_features = split_numeric_categorical(X, feature_columns)
     if repeat_rate:
@@ -193,13 +219,14 @@ def run_classification(config: dict, data: pd.DataFrame):
     selection_cfg = config.get("feature_selection", {})
     tuning_cfg = config.get("tuning", {})
     weight_column = customer_col if config.get("training", {}).get("customer_weighting", False) else None
-    counts = X[customer_col].value_counts()  # rows per customer, used only to weight the evaluation
-    top_n = config["evaluation"]["top_customers"]
+    counts = X[customer_col].value_counts()  # rows per customer, used to weight the evaluation
+    top_n = config.get("evaluation", {}).get("top_customers", 10)
     customer_scores = {}
 
     # Tune and cross-validate every model; keep the best by the selection metric.
     comparison, normal_cv = {}, {}
     tuning_params = {}
+    customer_scores = {}
     best_name, best_pipeline, best_score = None, None, -1.0
     best_oof, best_y = None, None
 
@@ -223,7 +250,8 @@ def run_classification(config: dict, data: pd.DataFrame):
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
         }
         customer_scores[name] = customer_report(
-            y_train, oof, f1_optimal_threshold(y_train.to_numpy(), oof), X_train[customer_col], counts, top_n
+            y_train.to_numpy(), oof, _f1_threshold(y_train.to_numpy(), oof),
+            X_train[customer_col], counts, top_n,
         )
         mean = fold_scores[selection].mean()
         normal_cv[name] = mean
@@ -281,14 +309,14 @@ def run_classification(config: dict, data: pd.DataFrame):
         nested_folds.to_csv(results_dir / "nested_cv_folds.csv", index=False)
 
     # F1-optimal threshold from the best model's out-of-fold predictions.
-    best_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)
+    best_threshold = _f1_threshold(best_y.to_numpy(), best_oof)
     # Alternative: the threshold from the out-of-fold predictions of the last folds only (most recent
     # period). Both are logged with the hold-out F1 they would give; threshold.method picks the one used.
     threshold_cfg = config.get("threshold", {})
     recent_threshold = None
     if isinstance(cv, list):
         recent = np.concatenate([va for _, va in cv[-threshold_cfg.get("recent_folds", 2):]])
-        recent_threshold = f1_optimal_threshold(best_y.to_numpy()[recent], best_oof[recent])
+        recent_threshold = _f1_threshold(best_y.to_numpy()[recent], best_oof[recent])
         if threshold_cfg.get("method", "all") == "recent":
             best_threshold = recent_threshold
 
@@ -320,7 +348,7 @@ def run_classification(config: dict, data: pd.DataFrame):
         "accuracy": accuracy_score(y_test, y_pred),
     }
     if recent_threshold is not None:
-        all_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)
+        all_threshold = _f1_threshold(best_y.to_numpy(), best_oof)
         log("\n--- Threshold: all out-of-fold predictions vs the last folds only ---")
         for label, thr in [("all folds", all_threshold), (f"last {threshold_cfg.get('recent_folds', 2)} folds", recent_threshold)]:
             log(f"  {label}: threshold {thr:.4f} -> hold-out F1 {f1_score(y_test, (y_prob >= thr).astype(int)):.4f}"
@@ -331,6 +359,12 @@ def run_classification(config: dict, data: pd.DataFrame):
         log(f"  {m}: {v:.4f}")
     holdout_customers = customer_report(y_test, y_prob, best_threshold, X_test[customer_col], counts, top_n)
     log("  customer view: " + str({m: round(v, 4) for m, v in holdout_customers.items()}))
+
+    # Per-customer view: the row-level score hides that the model leans on frequent buyers.
+    log("\n--- Customer view (weighted by 1 / rows-per-customer, and without the biggest customers) ---")
+    for name, cs in customer_scores.items():
+        log(f"  {name}: roc_auc {cs['roc_auc']:.4f} · weighted {cs['roc_auc_weighted']:.4f} · "
+            f"no_top{top_n} {cs[f'roc_auc_no_top{top_n}']:.4f}")
 
     best_pipeline.fit(X, y)
     save_model(best_pipeline, model_dir / "best_model.joblib")
@@ -360,7 +394,7 @@ def run_classification(config: dict, data: pd.DataFrame):
     (results_dir / "test_report.txt").write_text("\n".join(report))
 
 
-def run_regression(config: dict, data: pd.DataFrame):
+def run_regression(config: dict, data: pd.DataFrame, clean_stats: dict):
     data_config = config["data"]
     reg_cfg = config["regression"]
 
@@ -374,12 +408,11 @@ def run_regression(config: dict, data: pd.DataFrame):
     log("REGRESSION REPORT — spend_next_90d (returners only)")
     log("=" * 70)
 
-    # Train only on customers who actually returned and have observed spend.
     returner = (data["repeat_purchase_90d"] == 1) & data["spend_next_90d"].notna()
     data_reg = data[returner].copy()
 
     log("\n--- Cleaning (same rules as the classification, counted on the raw training data) ---")
-    log_cleaning(config, log)
+    log_cleaning(clean_stats, log)
 
     log("\n--- Regression target ---")
     log(f"training rows (returners with spend): {len(data_reg)}")
@@ -389,6 +422,7 @@ def run_regression(config: dict, data: pd.DataFrame):
 
     # Features: everything except both targets and the columns the config drops (IDs, dates, decoys);
     # the same drop_columns / drop_after_features as the classification.
+    reg_dates = pd.to_datetime(data_reg[data_config["date_column"]]).reset_index(drop=True)
     X, y = _feature_columns(
         data_reg, data_config, reg_cfg["target"],
         [*data_config.get("drop_columns", []), data_config["target"]],
@@ -399,25 +433,18 @@ def run_regression(config: dict, data: pd.DataFrame):
     log_target = reg_cfg.get("log_target", True)
     y_model = np.log1p(y) if log_target else y
 
-    # Same date-gap hold-out and folds as the classification (labels look 90 days ahead).
     cv_config = config["cv"]
-    gap_days = cv_config.get("gap_days", 0)
-    dates = pd.to_datetime(data_reg[data_config["date_column"]]).reset_index(drop=True)  # aligned with X
-    train_idx, test_idx = date_gap_holdout(dates, config["test_set"]["size"], gap_days)
+    metrics = reg_cfg["metrics"]
+    selection = reg_cfg["selection_metric"]
+    cv, train_idx, test_idx = _split_and_cv(config, reg_dates)
     X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     y_train, y_test = y_model.iloc[train_idx], y_model.iloc[test_idx]
     y_raw_train, y_raw_test = y.iloc[train_idx], y.iloc[test_idx]   # spend in EUR (for models without the log target)
-    if cv_config.get("temporal", False):
-        cv = date_gap_splits(dates.iloc[train_idx].reset_index(drop=True), cv_config["n_splits"], gap_days)
+    if isinstance(cv, list):
+        dates_train = reg_dates.iloc[train_idx].reset_index(drop=True)
         log("\n=== Splits (date ranges and row counts) ===")
-        log(describe_splits(cv, dates.iloc[train_idx].reset_index(drop=True)).to_string(index=False))
-        log(describe_splits([(train_idx, test_idx)], dates, ["holdout"]).to_string(index=False, header=False))
-    else:
-        cv = _make_cv(config)
-    metrics = reg_cfg["metrics"]
-    selection = reg_cfg["selection_metric"]
-    scorers = {m: EUR_SCORERS[m] for m in metrics}
-    selection_scorer = scorers[selection]
+        log(describe_splits(cv, dates_train).to_string(index=False))
+        log(describe_splits([(train_idx, test_idx)], reg_dates, ["holdout"]).to_string(index=False, header=False))
 
     numeric_features, categorical_features = split_numeric_categorical(X, list(X.columns))
     prep = {
@@ -434,6 +461,8 @@ def run_regression(config: dict, data: pd.DataFrame):
         X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     selection_cfg = reg_cfg.get("feature_selection", {})
     tuning_cfg = reg_cfg.get("tuning", {})
+    scorers = {m: EUR_SCORERS[m] for m in metrics}
+    selection_scorer = scorers[selection]
 
     comparison = {}
     tuning_params = {}
@@ -513,7 +542,6 @@ def run_regression(config: dict, data: pd.DataFrame):
     if tuning_cfg.get("enabled", False) and best_name in tuning_params:
         log(f"best params ({best_name}): {tuning_params[best_name]}")
 
-    # Evaluate on the held-out returners, back on the original EUR scale.
     y_pred = best_pipeline.predict(X_test)
     y_pred = np.expm1(y_pred) if best_log else y_pred
     y_true = y_raw_test
@@ -540,12 +568,12 @@ def main():
     args = parser.parse_args()
 
     config = load_config()
-    data = prepare_data(config)
+    data, clean_stats = prepare_data(config)
 
     if args.task == "regression":
-        run_regression(config, data)
+        run_regression(config, data, clean_stats)
     else:
-        run_classification(config, data)
+        run_classification(config, data, clean_stats)
 
 
 if __name__ == "__main__":

@@ -23,24 +23,18 @@ data:
       denominator: "prior_purchase_count"
       tolerance: 0.01
       fill_missing: true   # also fill missing values when total and count are known (count > 0)
-  # Dropped after feature engineering (the engineered ratios still use them):
-  # Total Liquido = Bruto - Desc_ Linha - Desc_ Global and Total a Pagar = Liquido + Imp_ exactly.
-  drop_after_features:
-    - "Total Liquido"
-    - "Total a Pagar"
-    - "commercial_zone"   # 97% one zone in train; 21% of test rows are in zones unseen in train
-    - "payment_type"      # 3 test levels unseen in train; never kept by the feature selector
   # Row-wise validity rules; a value outside them is set to NaN (train and test, uses only the row).
   # Valid range is [min_value, max_value); at_least / at_most compare with another column
   # (at_most with a list = sum of those columns).
   row_constraints:
     - column: "spend_365d"
       min_value: 0
-      max_value: 100000000      # 1e9 placeholders
+      max_value: 100000000      # 1e8 placeholders (max legitimate ~523k)
       at_least: "spend_180d"
-      # Rolling spend cannot exceed all prior spend plus the current purchase (the strict
-      # "<= prior_total_spend" would also flag 243 train rows that are only the current purchase).
-      at_most: ["prior_total_spend", "Total a Pagar"]
+      # Rolling windows exclude the current purchase, so prior 365-day spend cannot exceed all
+      # prior spend (the strict <= prior_total_spend is the correct bound; the 0.01 tolerance
+      # absorbs the floating-point noise of rows where they are exactly equal).
+      at_most: ["prior_total_spend"]
     - column: "prior_max_purchase_value"
       at_most: ["prior_total_spend"]   # the max cannot exceed the total (the total is consistent)
   # Columns whose negative values are encoding errors -> null.
@@ -49,6 +43,11 @@ data:
     - "prior_mean_purchase_value"
     - "prior_mean_gap_days"
     - "spend_365d"
+  # Dropped after feature engineering (the engineered ratios still use them):
+  # Total Liquido = Bruto - both discounts, and Total a Pagar = Liquido + Imp_, exactly.
+  drop_after_features:
+    - "Total Liquido"
+    - "Total a Pagar"
   # Optional extra table, joined on join_key (numeric vs categorical auto-detected).
   join_path: "data/Project_data/clientes.csv"
   join_key: "customer_id"
@@ -222,8 +221,8 @@ cv:
   n_splits: 5
   # Time-series CV: no shuffle, so a fold never sees future purchases.
   temporal: true
-  # Labels look 90 days ahead and the Kaggle test starts 98 days after the train ends: a fold (and
-  # the internal held-out test) never trains on purchases in the gap_days before its validation period.
+  # Days between the last training row and the first validation row. Labels look 90 days ahead
+  # and the Kaggle test starts 98 days after training ends, so this removes leakage.
   gap_days: 98
   metrics:
     - "roc_auc"
