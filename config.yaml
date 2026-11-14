@@ -180,7 +180,7 @@ feature_engineering:
 # A missing count gives missing flags. `enabled` is the default for both tasks; `regression.history_flags`
 # can override it.
 history_flags:
-  enabled: true   # CV: better for every tree model, neutral for logistic regression (classification)
+  enabled: false   # off for both tasks: with the exact fill on, no variant beat the baseline on CV (see README)
   features:
     - name: "no_prior_purchase"
       description: "first purchase of the customer (count == 0): all history columns are missing"
@@ -338,8 +338,7 @@ regression:
   selection_metric: "neg_rmse_eur"
   # Regression keeps its original categorical handling (the top-level `preprocessing` block now
   # uses a "missing" level and rare-level grouping for classification); these override it.
-  # CV (date-gap, tuning off): neither the no-history flags nor the log transform improved the best
-  # model (linear regression), and the log transform hurt the hold-out; both stay off here.
+  # Overrides history_flags.enabled for the regression (same value for now: off).
   history_flags:
     enabled: false
   preprocessing:
