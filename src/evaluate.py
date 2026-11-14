@@ -36,6 +36,14 @@ EUR_SCORERS = {
 }
 
 
+# The same scorers for models trained on the raw spend (no log target).
+RAW_EUR_SCORERS = {
+    "neg_rmse_eur": make_scorer(lambda t, p: -np.sqrt(mean_squared_error(t, p))),
+    "neg_mae_eur": make_scorer(lambda t, p: -mean_absolute_error(t, p)),
+    "r2_eur": make_scorer(r2_score),
+}
+
+
 def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, regression: bool = False):
     """Return per-fold test scores and out-of-fold predictions.
 

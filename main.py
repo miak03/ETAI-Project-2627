@@ -14,7 +14,9 @@ import pandas as pd
 import yaml
 import warnings
 
+from sklearn.dummy import DummyRegressor
 from sklearn.exceptions import ConvergenceWarning
+from sklearn.pipeline import Pipeline
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -29,7 +31,7 @@ from sklearn.metrics import (
 from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
 
 from src.data import join_table, load_data, split_numeric_categorical
-from src.evaluate import EUR_SCORERS, cross_validate_pipeline, customer_report, f1_optimal_threshold
+from src.evaluate import EUR_SCORERS, RAW_EUR_SCORERS, cross_validate_pipeline, customer_report, f1_optimal_threshold
 from src.features import add_date_features, add_features
 from src.customer_features import CustomerRepeatRate
 from src.model import build_pipeline
@@ -280,6 +282,15 @@ def run_classification(config: dict, data: pd.DataFrame):
 
     # F1-optimal threshold from the best model's out-of-fold predictions.
     best_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)
+    # Alternative: the threshold from the out-of-fold predictions of the last folds only (most recent
+    # period). Both are logged with the hold-out F1 they would give; threshold.method picks the one used.
+    threshold_cfg = config.get("threshold", {})
+    recent_threshold = None
+    if isinstance(cv, list):
+        recent = np.concatenate([va for _, va in cv[-threshold_cfg.get("recent_folds", 2):]])
+        recent_threshold = f1_optimal_threshold(best_y.to_numpy()[recent], best_oof[recent])
+        if threshold_cfg.get("method", "all") == "recent":
+            best_threshold = recent_threshold
 
     log(f"\n=== Best model: {best_name} (threshold {best_threshold:.4f}) ===")
     best_pipeline.fit(X_train, y_train)
@@ -308,6 +319,13 @@ def run_classification(config: dict, data: pd.DataFrame):
         "balanced_accuracy": balanced_accuracy_score(y_test, y_pred),
         "accuracy": accuracy_score(y_test, y_pred),
     }
+    if recent_threshold is not None:
+        all_threshold = f1_optimal_threshold(best_y.to_numpy(), best_oof)
+        log("\n--- Threshold: all out-of-fold predictions vs the last folds only ---")
+        for label, thr in [("all folds", all_threshold), (f"last {threshold_cfg.get('recent_folds', 2)} folds", recent_threshold)]:
+            log(f"  {label}: threshold {thr:.4f} -> hold-out F1 {f1_score(y_test, (y_prob >= thr).astype(int)):.4f}"
+                f" (balanced accuracy {balanced_accuracy_score(y_test, (y_prob >= thr).astype(int)):.4f})")
+        log(f"  used: {threshold_cfg.get('method', 'all')}")
     log("\n--- Test evaluation (held-out, latest 20%) ---")
     for m, v in test_metrics.items():
         log(f"  {m}: {v:.4f}")
@@ -388,6 +406,7 @@ def run_regression(config: dict, data: pd.DataFrame):
     train_idx, test_idx = date_gap_holdout(dates, config["test_set"]["size"], gap_days)
     X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     y_train, y_test = y_model.iloc[train_idx], y_model.iloc[test_idx]
+    y_raw_train, y_raw_test = y.iloc[train_idx], y.iloc[test_idx]   # spend in EUR (for models without the log target)
     if cv_config.get("temporal", False):
         cv = date_gap_splits(dates.iloc[train_idx].reset_index(drop=True), cv_config["n_splits"], gap_days)
         log("\n=== Splits (date ranges and row counts) ===")
@@ -418,25 +437,31 @@ def run_regression(config: dict, data: pd.DataFrame):
 
     comparison = {}
     tuning_params = {}
-    best_name, best_pipeline, best_score = None, None, -float("inf")
+    best_name, best_pipeline, best_score, best_log = None, None, -float("inf"), True
+    smearing = reg_cfg.get("smearing", False)
 
     for model_cfg in reg_cfg["models"]:
         name = model_cfg["name"]
-        log(f"\n=== {name} ===")
+        # A model can opt out of the log target (log_target: false) and train on the raw EUR spend; its
+        # scores are on the same EUR scale either way.
+        model_log = model_cfg.get("log_target", log_target)
+        y_fit = y_train if model_log else y_raw_train
+        model_scorers = scorers if model_log else {m: RAW_EUR_SCORERS[m] for m in metrics}
+        log(f"\n=== {name} ===" + ("" if model_log else " (raw spend, no log target)"))
         pipeline = build_pipeline(prep, model_cfg, selection_cfg, target_type="continuous",
-                                  customer_levels=customer_levels)
+                                  customer_levels=customer_levels, smearing=smearing and model_log)
 
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
             pipeline, study = tune_pipeline(
-                pipeline, X_train, y_train, cv, selection_scorer, search_space,
+                pipeline, X_train, y_fit, cv, model_scorers[selection], search_space,
                 tuning_cfg["n_trials"], tuning_cfg["random_state"],
             )
             tuning_params[name] = study.best_params
             log(f"  tuning CV {selection}: {study.best_value:.4f}")
 
         fold_scores, oof = cross_validate_pipeline(
-            pipeline, X_train, y_train, cv, scorers, regression=True
+            pipeline, X_train, y_fit, cv, model_scorers, regression=True
         )
         comparison[name] = {
             m: f"{fold_scores[m].mean():.4f} ± {fold_scores[m].std():.4f}" for m in metrics
@@ -444,7 +469,21 @@ def run_regression(config: dict, data: pd.DataFrame):
         mean = fold_scores[selection].mean()
         log(f"  CV {selection}: {mean:.4f} ± {fold_scores[selection].std():.4f}")
         if mean > best_score:
-            best_name, best_pipeline, best_score = name, pipeline, mean
+            best_name, best_pipeline, best_score, best_log = name, pipeline, mean, model_log
+
+    # Reference: always predict the median spend (same folds, same hold-out). Not a candidate for "best".
+    if reg_cfg.get("baseline", {}).get("enabled", False):
+        dummy = Pipeline([("model", DummyRegressor(strategy="median"))])
+        raw_scorers = {m: RAW_EUR_SCORERS[m] for m in metrics}
+        dummy_scores, _ = cross_validate_pipeline(dummy, X_train, y_raw_train, cv, raw_scorers, regression=True)
+        comparison["baseline_median"] = {
+            m: f"{dummy_scores[m].mean():.4f} ± {dummy_scores[m].std():.4f}" for m in metrics
+        }
+        dummy_pred = dummy.fit(X_train, y_raw_train).predict(X_test)
+        log("\n--- Baseline (always the median training spend, EUR) ---")
+        log(f"  CV {selection}: {dummy_scores[selection].mean():.4f} ± {dummy_scores[selection].std():.4f}")
+        log(f"  hold-out RMSE: {np.sqrt(mean_squared_error(y_raw_test, dummy_pred)):.2f}  "
+            f"MAE: {mean_absolute_error(y_raw_test, dummy_pred):.2f}  R²: {r2_score(y_raw_test, dummy_pred):.4f}")
 
     comparison_df = pd.DataFrame(comparison).T
     log("\n=== Model comparison (CV on train, mean ± std) ===")
@@ -458,7 +497,7 @@ def run_regression(config: dict, data: pd.DataFrame):
     save_comparison(comparison_df, results_dir / "comparison_regression.csv")
 
     log(f"\n=== Best regressor: {best_name} ===")
-    best_pipeline.fit(X_train, y_train)
+    best_pipeline.fit(X_train, y_train if best_log else y_raw_train)
 
     log("\n--- Feature selection ---")
     if selection_cfg.get("enabled", False):
@@ -476,8 +515,8 @@ def run_regression(config: dict, data: pd.DataFrame):
 
     # Evaluate on the held-out returners, back on the original EUR scale.
     y_pred = best_pipeline.predict(X_test)
-    y_pred = np.expm1(y_pred) if log_target else y_pred
-    y_true = np.expm1(y_test) if log_target else y_test
+    y_pred = np.expm1(y_pred) if best_log else y_pred
+    y_true = y_raw_test
 
     log("\n--- Test evaluation (held-out returners, EUR) ---")
     log(f"  RMSE: {np.sqrt(mean_squared_error(y_true, y_pred)):.2f}")
@@ -485,7 +524,7 @@ def run_regression(config: dict, data: pd.DataFrame):
     log(f"  R²: {r2_score(y_true, y_pred):.4f}")
 
     # Refit on all returners and save the model (coherence: applied only to returners).
-    best_pipeline.fit(X, y_model)
+    best_pipeline.fit(X, y_model if best_log else y)
     save_model(best_pipeline, model_dir / "best_regressor.joblib")
     log(f"\nSaved regression model to {model_dir / 'best_regressor.joblib'}")
 

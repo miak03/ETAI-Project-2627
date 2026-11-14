@@ -233,8 +233,17 @@ cv:
     - "accuracy"
   selection_metric: "roc_auc"
 
+# F1 threshold of the final model: "all" = from all out-of-fold predictions, "recent" = from the last
+# `recent_folds` folds only (both are always logged with the hold-out F1 they would give).
+threshold:
+  method: "all"
+  recent_folds: 2
+
 training:
-  # Weight each training row by 1 / (rows of its customer in the training part), final model only.
+  # Weight each training row by 1 / (rows of its customer in the training part), in every fit (the weights go
+  # to the final model only, not to the feature selector). On: same CV ROC-AUC (logistic regression 0.7829 vs
+  # 0.7824) but the customer-weighted ROC-AUC rises for all five models (best model 0.663 -> 0.704) and the
+  # customer-weighted F1 0.447 -> 0.494.
   customer_weighting: false
 
 evaluation:
@@ -331,6 +340,12 @@ output:
 # Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
 regression:
   target: "spend_next_90d"
+  # Reference only (not a candidate for best): always predict the median training spend, same folds and hold-out.
+  baseline:
+    enabled: false
+  # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
+  # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
+  smearing: false
   # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
   log_target: true
   models:

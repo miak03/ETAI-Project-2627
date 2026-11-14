@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyRegressor
 from sklearn.ensemble import (
     GradientBoostingClassifier,
     GradientBoostingRegressor,
@@ -195,6 +196,7 @@ def build_model(model_config: dict):
         "RandomForestClassifier": RandomForestClassifier,
         "HistGradientBoostingClassifier": HistGradientBoostingClassifier,
         "LinearRegression": LinearRegression,
+        "DummyRegressor": DummyRegressor,
         "RandomForestRegressor": RandomForestRegressor,
         "HistGradientBoostingRegressor": HistGradientBoostingRegressor,
     }
@@ -221,9 +223,36 @@ class CustomerWeightedPipeline(Pipeline):
         return super().fit(X, y, **params)
 
 
+class SmearedPipeline(Pipeline):
+    """Regression pipeline trained on log1p(spend) whose EUR predictions are multiplied by a smearing factor.
+
+    Back-transforming a log-scale prediction gives roughly the median, not the mean. The factor is
+    mean(exp(residual)) of the training rows (residual = log1p(y) - prediction), so
+    expm1(prediction) * factor corrects the bias. It is recomputed on every fit (per fold, leak-safe).
+    With smear=False it behaves like a plain Pipeline.
+    """
+
+    def __init__(self, steps, *, memory=None, verbose=False, smear=False):
+        super().__init__(steps, memory=memory, verbose=verbose)
+        self.smear = smear
+
+    def fit(self, X, y=None, **params):
+        super().fit(X, y, **params)
+        if self.smear:
+            self.smear_factor_ = float(np.mean(np.exp(np.asarray(y, dtype=float) - super().predict(X))))
+        return self
+
+    def predict(self, X, **params):
+        pred = super().predict(X, **params)
+        if self.smear:
+            pred = np.log1p(np.expm1(pred) * self.smear_factor_)
+        return pred
+
+
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary", customer_column: str | None = None,
-                   repeat_rate: dict | None = None, customer_levels: dict | None = None) -> Pipeline:
+                   repeat_rate: dict | None = None, customer_levels: dict | None = None,
+                   smearing: bool = False) -> Pipeline:
     """Full pipeline: (customer repeat rate) -> preprocess -> (optional) feature selection -> model.
 
     `target_type` is "binary" (classification) or "continuous" (regression).
@@ -260,4 +289,6 @@ def build_pipeline(preprocessing_config: dict, model_config: dict, selection_con
             regression=regression,
         )))
     steps.append(("model", build_model(model_config)))
+    if smearing:
+        return SmearedPipeline(steps, smear=True)
     return CustomerWeightedPipeline(steps, customer_column=customer_column)
