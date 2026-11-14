@@ -1,7 +1,14 @@
-"""Evaluate a fitted pipeline with cross-validation."""
+"""Evaluate a fitted pipeline with cross-validation and per-customer metrics."""
 import numpy as np
 import pandas as pd
-from sklearn.metrics import make_scorer, mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import (
+    f1_score,
+    make_scorer,
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score,
+    roc_auc_score,
+)
 from sklearn.model_selection import cross_validate
 
 
@@ -49,3 +56,25 @@ def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, regression: bool 
         else:
             y_oof[val_idx] = estimator.predict_proba(X.iloc[val_idx])[:, 1]
     return fold_scores, y_oof
+
+
+def customer_report(y, prob, threshold: float, customers, counts: pd.Series, top_n: int) -> dict:
+    """ROC-AUC and F1 as usual, weighted by 1 / (rows of the customer), and without the top_n customers.
+
+    `counts` maps customer_id -> number of rows, so each customer gets the same total weight in the
+    weighted metrics; `top_n` removes the biggest customers from the unweighted comparison.
+    """
+    y, prob, customers = np.asarray(y), np.asarray(prob), pd.Series(np.asarray(customers))
+    valid = ~np.isnan(prob)
+    y, prob, customers = y[valid], prob[valid], customers[valid].reset_index(drop=True)
+    pred = (prob >= threshold).astype(int)
+    weights = 1.0 / customers.map(counts).to_numpy()
+    rest = ~customers.isin(counts.nlargest(top_n).index).to_numpy()
+    return {
+        "roc_auc": roc_auc_score(y, prob),
+        "roc_auc_weighted": roc_auc_score(y, prob, sample_weight=weights),
+        f"roc_auc_no_top{top_n}": roc_auc_score(y[rest], prob[rest]),
+        "f1": f1_score(y, pred),
+        "f1_weighted": f1_score(y, pred, sample_weight=weights),
+        f"f1_no_top{top_n}": f1_score(y[rest], pred[rest]),
+    }
