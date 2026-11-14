@@ -10,7 +10,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
-- ⬜ Regression (Phase 3), deployment (Phase 4), explainability (Phase 5), packaging (Phase 6).
+- ✅ Regression (Phase 3); ⬜ deployment (Phase 4), explainability (Phase 5), packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
@@ -36,11 +36,11 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
-- ⬜ Explore the target (only customers who actually returned have spend > 0).
-- ⬜ ≥ 4 algorithms.
-- ⬜ Own preprocessing + feature engineering + feature selection + tuning for regression.
-- ⬜ Coherence with classification (regression only predicts spend for rows the classifier says will return).
-- ⬜ Evaluate on the test set with RMSE, MAE and R² (on customers who actually returned).
+- ✅ Explore the target — only returners have spend; 3,425 training rows; right-skewed (skew 3.04) → `log1p` target.
+- ✅ ≥ 4 algorithms — LinearRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM regressors.
+- ✅ Own preprocessing + feature engineering + feature selection + tuning — continuous target-encoding, regression `VoteSelector` (RF + GBM + Lasso), Optuna.
+- 🟡 Coherence with classification — trains only on returners; the batch predict that applies it to classifier-predicted returners is Phase 4.
+- ✅ Evaluate on the test set — RMSE/MAE/R² in EUR (custom scorers). Best: HistGradientBoosting (test RMSE 2,728 €, MAE 1,264 €, R² 0.31).
 
 ## Phase 4 — Deployment — 2 points
 - ⬜ One pipeline per task that runs entirely from the terminal, without editing code:

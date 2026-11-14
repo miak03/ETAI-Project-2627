@@ -254,3 +254,70 @@ output:
   model_dir: "models"
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
+
+# Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
+regression:
+  target: "spend_next_90d"
+  # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
+  log_target: true
+  models:
+    - name: "linear_regression"
+      class: "LinearRegression"
+      params: {}
+    - name: "random_forest"
+      class: "RandomForestRegressor"
+      params: {n_estimators: 300, random_state: 42, n_jobs: -1}
+    - name: "hist_gradient_boosting"
+      class: "HistGradientBoostingRegressor"
+      params: {random_state: 42}
+    - name: "xgboost"
+      class: "XGBRegressor"
+      params: {random_state: 42, n_jobs: -1}
+    - name: "lightgbm"
+      class: "LGBMRegressor"
+      params: {random_state: 42, n_jobs: -1, verbosity: -1}
+  metrics: ["neg_rmse_eur", "neg_mae_eur", "r2_eur"]
+  selection_metric: "neg_rmse_eur"
+  # Regression keeps its original categorical handling (the top-level `preprocessing` block now
+  # uses a "missing" level and rare-level grouping for classification); these override it.
+  preprocessing:
+    categorical_strategy: "most_frequent"
+    min_level_count: null
+  feature_selection:
+    enabled: true
+    min_votes: 2
+    random_state: 42
+  tuning:
+    enabled: true
+    n_trials: 30
+    random_state: 42
+    search_spaces:
+      random_forest:
+        model__n_estimators: {type: int, low: 100, high: 600, log: true}
+        model__max_depth: {type: int, low: 3, high: 20}
+        model__min_samples_leaf: {type: int, low: 1, high: 100, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      hist_gradient_boosting:
+        model__max_iter: {type: int, low: 50, high: 500, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      xgboost:
+        model__n_estimators: {type: int, low: 50, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_depth: {type: int, low: 1, high: 8}
+        model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+        model__subsample: {type: float, low: 0.5, high: 1.0}
+        model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+        model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      lightgbm:
+        model__n_estimators: {type: int, low: 50, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__num_leaves: {type: int, low: 15, high: 127, log: true}
+        model__min_child_samples: {type: int, low: 5, high: 200, log: true}
+        model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+  output:
+    results_dir: "results"
+    model_dir: "models"

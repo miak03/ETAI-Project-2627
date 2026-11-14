@@ -33,13 +33,17 @@ Data lives in `data/Project_data/`.
 
 ## Run the pipeline
 
-Install the packages in `requirements.txt`, then run:
+Install the packages in `requirements.txt`, then run either task:
 
-```text
-python main.py
+```bash
+python main.py --task classification   # repeat_purchase_90d (default)
+python main.py --task regression       # spend_next_90d (returners only)
 ```
 
-`main.py` runs the full pipeline end-to-end: load → clean → join customer features → feature engineering → tune each model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data → write the versioned Kaggle submission (`ATI_Group_17_VersionNN.csv`). Results go to `results/` and the best model to `models/best_model.joblib`.
+Each task runs end-to-end: load → clean → join customer features → feature engineering → tune every model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data. Results go to `results/` and the best model to `models/`.
+
+- **Classification** (`repeat_purchase_90d`, ROC-AUC): writes the versioned Kaggle submission `results/ATI_Group_17_VersionNN.csv`, the full report to `results/test_report.txt`, and `models/best_model.joblib`.
+- **Regression** (`spend_next_90d`, RMSE/MAE/R² in EUR): trains only on customers who actually returned, on `log1p(spend)`; writes `results/regression_report.txt` and `models/best_regressor.joblib`.
 
 ## Assessment strategy
 
@@ -84,6 +88,26 @@ The classifier is selected and scored with **ROC-AUC**. The positive class (`rep
 - It matches the final client interface, which reports a "probability of returning" rather than a hard label.
 
 ROC-AUC is reported alongside average precision (PR-AUC, informative when the positive class is rare), F1, balanced accuracy and accuracy for completeness.
+
+**Regression** (`spend_next_90d`) is evaluated with **RMSE, MAE and R² in EUR**, on the held-out customers who actually returned. The target is heavily right-skewed, so the regressor trains on `log1p(spend)`; models are compared and selected by RMSE in EUR (a custom scorer applies `expm1` to the predictions), and the final metrics are reported back on the original EUR scale.
+
+## Configuration
+
+Everything is driven by `config.yaml`. The sections:
+
+| Section | What it sets |
+|---|---|
+| `data` | paths, `target`, `drop_columns`, `non_negative_columns`, the optional `clientes.csv` join |
+| `preprocessing` | imputation strategies, winsorize percentiles (1–99%) |
+| `feature_engineering` | the row-wise features (ratio / product / indicator) |
+| `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
+| `cv` | temporal folds, classification metrics, selection metric (`roc_auc`) |
+| `models` | the classifiers (name, class, params) |
+| `tuning` | Optuna trials + per-model search spaces |
+| `regression` | the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own feature selection + tuning |
+| `output` | `results_dir`, `model_dir`, submission prefix |
+
+To swap a model, edit `models` (classification) or `regression.models` (regression) — `class` must match one registered in `src/model.py`. To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
 
 ## What to do next
 
