@@ -29,8 +29,6 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
     for fix in data_config.get("recompute_columns", []):
         expected = df[fix["numerator"]] / df[fix["denominator"]].where(df[fix["denominator"]] > 0)
         wrong = (df[fix["column"]] - expected).abs() > fix.get("tolerance", 0.01)
-        if fix.get("fill_missing", False):  # also fill a missing value when numerator and count are known
-            wrong |= df[fix["column"]].isna() & expected.notna()
         df.loc[wrong, fix["column"]] = expected[wrong]
 
     # Values that break a row-wise rule (range, or vs. other columns of the same row) -> NaN.
