@@ -244,7 +244,7 @@ training:
   # to the final model only, not to the feature selector). On: same CV ROC-AUC (logistic regression 0.7829 vs
   # 0.7824) but the customer-weighted ROC-AUC rises for all five models (best model 0.663 -> 0.704) and the
   # customer-weighted F1 0.447 -> 0.494.
-  customer_weighting: false
+  customer_weighting: true
 
 evaluation:
   # Also report the scores weighted by 1 / (rows of the customer) and without the N biggest customers.
@@ -342,7 +342,7 @@ regression:
   target: "spend_next_90d"
   # Reference only (not a candidate for best): always predict the median training spend, same folds and hold-out.
   baseline:
-    enabled: false
+    enabled: true
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
   # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
   smearing: false
