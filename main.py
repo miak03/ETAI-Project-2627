@@ -62,6 +62,22 @@ def prepare_data(config: dict) -> pd.DataFrame:
     return data
 
 
+def log_cleaning(config: dict, log) -> None:
+    """Log what every cleaning rule changed, counted on the RAW training data (before cleaning)."""
+    data_config = config["data"]
+    stats = {}
+    clean_data(load_data(data_config["path"]), data_config, stats=stats)
+    nonzero = lambda d: {k: v for k, v in d.items() if v} or "none"
+    log(f"raw rows: {stats['rows_in']}")
+    log(f"exact duplicate rows dropped: {stats['duplicate_rows']}")
+    log(f"blank rows dropped: {stats['blank_rows']}")
+    log(f"rows after cleaning: {stats['rows_in'] - stats['duplicate_rows'] - stats['blank_rows']}")
+    log(f"values recomputed from the row (inconsistent): {nonzero(stats['recomputed_values'])}")
+    log(f"missing values filled from the row: {nonzero(stats['filled_values'])}")
+    log(f"invalid values set to missing (row constraints): {nonzero(stats['invalid_values'])}")
+    log(f"negative values set to missing: {nonzero(stats['negative_values'])}")
+
+
 def _make_cv(config: dict):
     """Temporal (default) or stratified cross-validator."""
     cv_config = config["cv"]
@@ -103,20 +119,11 @@ def run_classification(config: dict, data: pd.DataFrame):
     log("=" * 70)
 
     target = data_config["target"]
-    drop_cols = data_config.get("drop_columns", [])
-    feat_cols = [c for c in data.columns if c not in {target, *drop_cols}]
-    n_rows = len(data)
-    n_blank = int(data[feat_cols].isna().all(axis=1).sum())
-    neg_cols = data_config.get("non_negative_columns", [])
-    neg_hits = {c: int((data[c] < 0).sum()) for c in neg_cols if (data[c] < 0).sum()}
-
     noise_df = detect_noise(data, data_config)
     noise_features = noise_df.loc[noise_df["is_noise"], "feature"].tolist()
 
     log("\n--- Exploration & cleaning ---")
-    log(f"rows: {n_rows}")
-    log(f"blank rows dropped: {n_blank}")
-    log(f"negative values nulled: {neg_hits or 'none'}")
+    log_cleaning(config, log)
     log(f"noise features (MI p-value > 0.05): {noise_features or 'none'}")
 
     date_col = data_config.get("date_column")
@@ -342,6 +349,9 @@ def run_regression(config: dict, data: pd.DataFrame):
     # Train only on customers who actually returned and have observed spend.
     returner = (data["repeat_purchase_90d"] == 1) & data["spend_next_90d"].notna()
     data_reg = data[returner].copy()
+
+    log("\n--- Cleaning (same rules as the classification, counted on the raw training data) ---")
+    log_cleaning(config, log)
 
     log("\n--- Regression target ---")
     log(f"training rows (returners with spend): {len(data_reg)}")
