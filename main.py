@@ -326,13 +326,14 @@ def run_regression(config: dict, data: pd.DataFrame):
     log(f"spend: median {spend.median():.0f} · mean {spend.mean():.0f} · max {spend.max():.0f}")
     log(f"log-target (log1p): {reg_cfg.get('log_target', True)}")
 
-    # Features: everything except both targets and the ID/date columns.
+    # Features: everything except both targets and the columns the config drops (IDs, dates, decoys);
+    # the same drop_columns / drop_after_features as the classification.
     X, y = _feature_columns(
         data_reg, data_config, reg_cfg["target"],
-        ["ID", "customer_id", "repeat_purchase_90d", "purchase_date"],
+        [*data_config.get("drop_columns", []), data_config["target"]],
     )
     fe_config = config.get("feature_engineering", [])
-    X = add_features(X, fe_config)
+    X = add_features(X, fe_config).drop(columns=data_config.get("drop_after_features", []))
 
     log_target = reg_cfg.get("log_target", True)
     y_model = np.log1p(y) if log_target else y
