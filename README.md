@@ -91,6 +91,13 @@ ROC-AUC is reported alongside average precision (PR-AUC, informative when the po
 
 **Regression** (`spend_next_90d`) is evaluated with **RMSE, MAE and R² in EUR**, on the held-out customers who actually returned. The target is heavily right-skewed, so the regressor trains on `log1p(spend)`; models are compared and selected by RMSE in EUR (a custom scorer applies `expm1` to the predictions), and the final metrics are reported back on the original EUR scale.
 
+## Missing history flags and log transform (optional, per task)
+
+- `history_flags` adds `no_prior_purchase` (count = 0), `no_prior_gap` (count < 2) and `no_prior_gap_std` (count < 3), derived from `prior_purchase_count` (not from `isna`, so data errors are not mixed in). `history_flags.enabled` is the default for both tasks; `regression.history_flags.enabled` overrides it.
+- `preprocessing.log_columns` applies log1p (clipped at 0) to the listed numeric columns inside the pipeline (impute → log → winsorize → scale); `regression.preprocessing` can override it. `log_candidates` holds the proposed list (money, counts, day columns).
+- Compared with date-gap CV, tuning off, all models: flags **on** for classification (better for every tree model, neutral for logistic regression, hold-out ROC-AUC unchanged, F1 0.770 → 0.778); flags **off** for regression and the log transform **off** for both (it lowered the CV ROC-AUC of logistic regression, the best model, and the regression hold-out R² from 0.47 to 0.21).
+- The log transform changes tree models only through feature selection: with `feature_selection` off, random forest / HGB / XGBoost scores are identical with and without it. The L1 voter sees the scaled features and votes differently.
+
 ## Configuration
 
 Everything is driven by `config.yaml`. The sections:

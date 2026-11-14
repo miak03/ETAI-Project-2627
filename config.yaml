@@ -98,7 +98,9 @@ preprocessing:
   min_level_count: 30
   random_state: 42
   # Numeric columns that get log1p (clipped at 0) after imputing and before winsorizing; columns that
-  # are dropped or not numeric are ignored. [] = off, *log_candidates = the proposed list below.
+  # are dropped or not numeric are ignored. [] = off, *log_candidates = the proposed list above.
+  # Off for both tasks: it lowered the CV ROC-AUC of logistic regression (best model) and the regression
+  # hold-out R2 (see README).
   log_columns: []
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01
@@ -177,7 +179,7 @@ feature_engineering:
 # A missing count gives missing flags. `enabled` is the default for both tasks; `regression.history_flags`
 # can override it.
 history_flags:
-  enabled: false
+  enabled: true   # CV: better for every tree model, neutral for logistic regression (classification)
   features:
     - name: "no_prior_purchase"
       description: "first purchase of the customer (count == 0): all history columns are missing"
@@ -335,6 +337,10 @@ regression:
   selection_metric: "neg_rmse_eur"
   # Regression keeps its original categorical handling (the top-level `preprocessing` block now
   # uses a "missing" level and rare-level grouping for classification); these override it.
+  # CV (date-gap, tuning off): neither the no-history flags nor the log transform improved the best
+  # model (linear regression), and the log transform hurt the hold-out; both stay off here.
+  history_flags:
+    enabled: false
   preprocessing:
     categorical_strategy: "most_frequent"
     min_level_count: null
