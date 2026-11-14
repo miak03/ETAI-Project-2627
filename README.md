@@ -98,6 +98,12 @@ ROC-AUC is reported alongside average precision (PR-AUC, informative when the po
 - Compared with date-gap CV, tuning off, all models, exact fill of `prior_mean_purchase_value` always on: **no variant is kept** (flags and log transform are off for both tasks). Classification: logistic regression, the best model, scores 0.7831 (baseline), 0.7821 (flags), 0.7759 (log), 0.7766 (both); the tree gains from the flags seen before the exact fill (+0.006 to +0.013) did not survive it, so they were noise from the feature selection. Regression: the flags move the best model's CV RMSE from 2225 to 2207 EUR, far inside the fold std (≈ 260), and the log transform lowers the hold-out R² from 0.50 to 0.27–0.28.
 - The log transform changes tree models only through feature selection: with `feature_selection` off, random forest / HGB / XGBoost scores are identical with and without it. The L1 voter sees the scaled features and votes differently.
 
+## Customer past repeat rate (optional, classification only)
+
+`features.customer_repeat_rate` adds `customer_repeat_rate = (returns + m * g) / (known_purchases + m)` (how often the customer came back within 90 days after earlier purchases, shrunk towards the overall rate `g`) and `known_purchases`. It is the first pipeline step, so it is fitted per fold: training rows only see the same customer's training rows dated at least 90 days earlier; validation/hold-out/Kaggle rows only look up a table frozen from all training rows (unknown customers get `g` and 0). `tests/test_customer_repeat_rate.py` checks this (`python -m tests.test_customer_repeat_rate`).
+
+Result (date-gap CV, tuning off): off 0.7831, m = 2 0.7832, m = 5 0.7844, m = 10 0.7827 CV ROC-AUC for logistic regression, but the customer-weighted ROC-AUC falls from 0.664 to 0.650–0.655 and the F1 weighted by customer from 0.447 to 0.42–0.43, and the trees do not improve consistently. It is **off**.
+
 ## Configuration
 
 Everything is driven by `config.yaml`. The sections:

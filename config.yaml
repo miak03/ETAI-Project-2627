@@ -202,6 +202,9 @@ history_flags:
 # customer came back within 90 days after earlier purchases, shrunk towards the overall rate g. Fitted per
 # fold inside the pipeline (before "prep"); see src/customer_features.py. Adds customer_repeat_rate and
 # known_purchases as features.
+# Compared (date-gap CV, tuning off, all models) for off / m = 2, 5, 10: m = 5 has the best CV (logistic
+# regression 0.7844 vs 0.7831, inside the fold noise), but the customer view gets worse for every m
+# (customer-weighted ROC-AUC 0.664 -> 0.655 at m = 5), so it stays off.
 features:
   customer_repeat_rate:
     enabled: false
