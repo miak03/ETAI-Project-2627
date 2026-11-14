@@ -140,6 +140,30 @@ feature_engineering:
     type: "product"
     columns: ["discount_rate", "Total Bruto"]
 
+# 0/1 flags for "no purchase history yet", from prior_purchase_count (not from isna, which would mix in
+# data errors). Missing history follows the count exactly: count 0 -> all history missing, count 1 ->
+# prior_mean_gap_days / prior_std_gap_days / prior_std_purchase_value, count 2 -> prior_std_gap_days.
+# A missing count gives missing flags. `enabled` is the default for both tasks; `regression.history_flags`
+# can override it.
+history_flags:
+  enabled: false
+  features:
+    - name: "no_prior_purchase"
+      description: "first purchase of the customer (count == 0): all history columns are missing"
+      type: "less_than"
+      column: "prior_purchase_count"
+      value: 1
+    - name: "no_prior_gap"
+      description: "fewer than 2 prior purchases: no gap statistics yet"
+      type: "less_than"
+      column: "prior_purchase_count"
+      value: 2
+    - name: "no_prior_gap_std"
+      description: "fewer than 3 prior purchases: no standard deviation of the gaps yet"
+      type: "less_than"
+      column: "prior_purchase_count"
+      value: 3
+
 feature_selection:
   enabled: true
   min_votes: 2

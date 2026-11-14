@@ -71,6 +71,17 @@ def _make_cv(config: dict):
     )
 
 
+def _feature_specs(config: dict, task_config: dict | None = None) -> list:
+    """Row-wise feature specs: feature_engineering + the history flags when they are enabled.
+
+    history_flags.enabled is the default for both tasks; a task block (e.g. `regression`) can override it
+    with its own `history_flags: {enabled: ...}`.
+    """
+    flags = {**config.get("history_flags", {}), **(task_config or {}).get("history_flags", {})}
+    specs = list(config.get("feature_engineering", []))
+    return specs + (flags.get("features", []) if flags.get("enabled", False) else [])
+
+
 def _feature_columns(data: pd.DataFrame, data_config: dict, target: str, extra_drop: list) -> pd.DataFrame:
     """Split features/target using an overridden target + drop list."""
     cfg = {**data_config, "target": target, "drop_columns": extra_drop}
@@ -114,7 +125,7 @@ def run_classification(config: dict, data: pd.DataFrame):
     customer_col = data_config["customer_column"]
     X[customer_col] = data[customer_col].to_numpy()
 
-    fe_config = config.get("feature_engineering", [])
+    fe_config = _feature_specs(config)
     X = add_features(X, fe_config).drop(columns=data_config.get("drop_after_features", []))
 
     log("\n--- Feature engineering ---")
@@ -332,7 +343,7 @@ def run_regression(config: dict, data: pd.DataFrame):
         data_reg, data_config, reg_cfg["target"],
         [*data_config.get("drop_columns", []), data_config["target"]],
     )
-    fe_config = config.get("feature_engineering", [])
+    fe_config = _feature_specs(config, reg_cfg)
     X = add_features(X, fe_config).drop(columns=data_config.get("drop_after_features", []))
 
     log_target = reg_cfg.get("log_target", True)
