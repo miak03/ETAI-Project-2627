@@ -31,6 +31,7 @@ from sklearn.model_selection import StratifiedKFold, TimeSeriesSplit
 from src.data import join_table, load_data, split_numeric_categorical
 from src.evaluate import EUR_SCORERS, cross_validate_pipeline, customer_report, f1_optimal_threshold
 from src.features import add_date_features, add_features
+from src.customer_features import CustomerRepeatRate
 from src.model import build_pipeline
 from src.preprocessing import clean_data, split_features_target, split_train_test
 from src.results import save_comparison, save_model
@@ -124,6 +125,13 @@ def run_classification(config: dict, data: pd.DataFrame):
     # Customer ids stay in X only for weighting/evaluation; the preprocessor never uses them as a feature.
     customer_col = data_config["customer_column"]
     X[customer_col] = data[customer_col].to_numpy()
+    # Customer repeat rate (features.customer_repeat_rate): the pipeline needs the purchase date in X too,
+    # like the customer id; neither is a feature.
+    repeat_cfg = config.get("features", {}).get("customer_repeat_rate", {})
+    repeat_rate = None
+    if repeat_cfg.get("enabled", False):
+        X[date_col] = data[date_col].to_numpy()
+        repeat_rate = {"m": repeat_cfg["m"], "customer_column": customer_col, "date_column": date_col}
 
     fe_config = _feature_specs(config)
     X = add_features(X, fe_config).drop(columns=data_config.get("drop_after_features", []))
@@ -154,8 +162,10 @@ def run_classification(config: dict, data: pd.DataFrame):
         cv = _make_cv(config)
 
     # Auto-detect numeric vs categorical features by dtype (the customer id is not a feature).
-    feature_columns = [c for c in X.columns if c != customer_col]
+    feature_columns = [c for c in X.columns if c not in (customer_col, date_col)]
     numeric_features, categorical_features = split_numeric_categorical(X, feature_columns)
+    if repeat_rate:
+        numeric_features = numeric_features + CustomerRepeatRate.OUTPUT
     prep = {
         **config["preprocessing"],
         "numeric_features": numeric_features,
@@ -177,7 +187,8 @@ def run_classification(config: dict, data: pd.DataFrame):
     for model_cfg in config["models"]:
         name = model_cfg["name"]
         log(f"\n=== {name} ===")
-        pipeline = build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column)
+        pipeline = build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column,
+                                  repeat_rate=repeat_rate)
 
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
@@ -227,7 +238,8 @@ def run_classification(config: dict, data: pd.DataFrame):
                 continue
             start = time.time()
             nested_folds.append(nested_cross_validate(
-                build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column),  # same untuned pipeline
+                build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column,
+                               repeat_rate=repeat_rate),  # same untuned pipeline
                 X_train, y_train, dates_train, cv, metrics, selection, tuning_cfg["search_spaces"][name],
                 nested_cfg["n_trials"], tuning_cfg["random_state"], cv_config["n_splits"], gap_days,
                 tuning_cfg.get("n_jobs", 1), nested_cfg.get("min_inner_train_rows", 300), name,

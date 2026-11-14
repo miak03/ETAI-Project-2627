@@ -198,6 +198,15 @@ history_flags:
       column: "prior_purchase_count"
       value: 3
 
+# Classification only. customer_repeat_rate = (returns + m * g) / (known_purchases + m): how often the
+# customer came back within 90 days after earlier purchases, shrunk towards the overall rate g. Fitted per
+# fold inside the pipeline (before "prep"); see src/customer_features.py. Adds customer_repeat_rate and
+# known_purchases as features.
+features:
+  customer_repeat_rate:
+    enabled: false
+    m: 5
+
 feature_selection:
   enabled: true
   min_votes: 2

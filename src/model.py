@@ -18,6 +18,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler, TargetEncoder
 from sklearn.utils.validation import has_fit_parameter
 
+from src.customer_features import CustomerRepeatRate
+
 
 class ClipOutliers(BaseEstimator, TransformerMixin):
     """Winsorize numeric columns to percentiles fitted on the training data (leak-safe)."""
@@ -220,14 +222,23 @@ class CustomerWeightedPipeline(Pipeline):
 
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
-                   target_type: str = "binary", customer_column: str | None = None) -> Pipeline:
-    """Full pipeline: preprocess -> (optional) feature selection -> model.
+                   target_type: str = "binary", customer_column: str | None = None,
+                   repeat_rate: dict | None = None) -> Pipeline:
+    """Full pipeline: (customer repeat rate) -> preprocess -> (optional) feature selection -> model.
 
     `target_type` is "binary" (classification) or "continuous" (regression).
     Pass customer_column to weight training rows by 1 / (rows of that customer).
+    Pass repeat_rate={"m", "customer_column", "date_column"} to add the customer repeat-rate features as
+    the first step (fitted per fold; classification only).
     """
     regression = target_type == "continuous"
-    steps = [
+    steps = []
+    if repeat_rate:
+        steps.append(("repeat", CustomerRepeatRate(
+            m=repeat_rate["m"], customer_column=repeat_rate["customer_column"],
+            date_column=repeat_rate["date_column"],
+        )))
+    steps += [
         ("prep", build_preprocessor(
             preprocessing_config,
             preprocessing_config["numeric_features"],
