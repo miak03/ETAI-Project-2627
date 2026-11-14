@@ -338,11 +338,20 @@ def run_regression(config: dict, data: pd.DataFrame):
     log_target = reg_cfg.get("log_target", True)
     y_model = np.log1p(y) if log_target else y
 
-    X_train, X_test, y_train, y_test = split_train_test(
-        X, y_model, test_size=config["test_set"]["size"], temporal=True
-    )
-
-    cv = _make_cv(config)
+    # Same date-gap hold-out and folds as the classification (labels look 90 days ahead).
+    cv_config = config["cv"]
+    gap_days = cv_config.get("gap_days", 0)
+    dates = pd.to_datetime(data_reg[data_config["date_column"]]).reset_index(drop=True)  # aligned with X
+    train_idx, test_idx = date_gap_holdout(dates, config["test_set"]["size"], gap_days)
+    X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
+    y_train, y_test = y_model.iloc[train_idx], y_model.iloc[test_idx]
+    if cv_config.get("temporal", False):
+        cv = date_gap_splits(dates.iloc[train_idx].reset_index(drop=True), cv_config["n_splits"], gap_days)
+        log("\n=== Splits (date ranges and row counts) ===")
+        log(describe_splits(cv, dates.iloc[train_idx].reset_index(drop=True)).to_string(index=False))
+        log(describe_splits([(train_idx, test_idx)], dates, ["holdout"]).to_string(index=False, header=False))
+    else:
+        cv = _make_cv(config)
     metrics = reg_cfg["metrics"]
     selection = reg_cfg["selection_metric"]
     scorers = {m: EUR_SCORERS[m] for m in metrics}
