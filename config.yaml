@@ -22,6 +22,7 @@ data:
       numerator: "prior_total_spend"
       denominator: "prior_purchase_count"
       tolerance: 0.01
+      fill_missing: true   # also fill a missing value when total and count are known (count > 0)
   # Row-wise validity rules; a value outside them is set to NaN (train and test, uses only the row).
   # Valid range is [min_value, max_value); at_least / at_most compare with another column
   # (at_most with a list = sum of those columns).
@@ -52,7 +53,6 @@ data:
   join_key: "customer_id"
   join_features:
     - "customer_since_year"
-    - "country_or_region"
     - "commercial_region"
     - "island"
 
@@ -158,6 +158,12 @@ cv:
     - "balanced_accuracy"
     - "accuracy"
   selection_metric: "roc_auc"
+
+# Weight each training row by 1 / (rows of its customer in the training part), in every fit (the
+# weights go to the final model only, not to the feature selector). On: same CV ROC-AUC but the
+# customer-weighted ROC-AUC rises (fairness for occasional buyers, no cost to the Kaggle row-level score).
+training:
+  customer_weighting: true
 
 models:
   - name: "logistic_regression"

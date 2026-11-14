@@ -147,6 +147,7 @@ def run_classification(config: dict, data: pd.DataFrame, clean_stats: dict):
     }
     selection_cfg = config.get("feature_selection", {})
     tuning_cfg = config.get("tuning", {})
+    weight_column = customer_col if config.get("training", {}).get("customer_weighting", False) else None
     counts = X[customer_col].value_counts()
     top_n = config.get("evaluation", {}).get("top_customers", 10)
 
@@ -159,7 +160,7 @@ def run_classification(config: dict, data: pd.DataFrame, clean_stats: dict):
     for model_cfg in config["models"]:
         name = model_cfg["name"]
         log(f"\n=== {name} ===")
-        pipeline = build_pipeline(prep, model_cfg, selection_cfg)
+        pipeline = build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column)
 
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
