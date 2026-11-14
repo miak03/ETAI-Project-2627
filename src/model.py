@@ -18,7 +18,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler, TargetEncoder
 from sklearn.utils.validation import has_fit_parameter
 
-from src.customer_features import CustomerRepeatRate
+from src.customer_features import CustomerRepeatRate, RareLevelsByCustomers
 
 
 class ClipOutliers(BaseEstimator, TransformerMixin):
@@ -223,16 +223,23 @@ class CustomerWeightedPipeline(Pipeline):
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary", customer_column: str | None = None,
-                   repeat_rate: dict | None = None) -> Pipeline:
+                   repeat_rate: dict | None = None, customer_levels: dict | None = None) -> Pipeline:
     """Full pipeline: (customer repeat rate) -> preprocess -> (optional) feature selection -> model.
 
     `target_type` is "binary" (classification) or "continuous" (regression).
     Pass customer_column to weight training rows by 1 / (rows of that customer).
     Pass repeat_rate={"m", "customer_column", "date_column"} to add the customer repeat-rate features as
     the first step (fitted per fold; classification only).
+    Pass customer_levels={"min_customers", "columns", "customer_column"} to group the levels of those
+    categorical columns that fewer than min_customers distinct customers hold into "other" (per fold).
     """
     regression = target_type == "continuous"
     steps = []
+    if customer_levels:
+        steps.append(("levels", RareLevelsByCustomers(
+            min_customers=customer_levels["min_customers"], columns=customer_levels["columns"],
+            customer_column=customer_levels["customer_column"],
+        )))
     if repeat_rate:
         steps.append(("repeat", CustomerRepeatRate(
             m=repeat_rate["m"], customer_column=repeat_rate["customer_column"],

@@ -102,6 +102,10 @@ preprocessing:
   # Off for both tasks: it lowered the CV ROC-AUC of logistic regression (best model) and the regression
   # hold-out R2 (see README).
   log_columns: []
+  # Group levels held by fewer than N distinct CUSTOMERS (in the training part) into "other" for the
+  # columns below (fitted per fold, before the row-count grouping); null = off.
+  min_level_customers: null
+  min_level_customers_columns: ["commercial_region", "island"]
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01
   outlier_upper: 0.99

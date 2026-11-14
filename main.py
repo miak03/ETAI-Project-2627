@@ -78,6 +78,15 @@ def log_cleaning(config: dict, log) -> None:
     log(f"negative values set to missing: {nonzero(stats['negative_values'])}")
 
 
+def _customer_levels(prep_config: dict, customer_col: str) -> dict | None:
+    """Settings for the by-customer rare-level grouping (preprocessing.min_level_customers), or None."""
+    n = prep_config.get("min_level_customers")
+    if not n:
+        return None
+    return {"min_customers": n, "columns": prep_config.get("min_level_customers_columns", []),
+            "customer_column": customer_col}
+
+
 def _make_cv(config: dict):
     """Temporal (default) or stratified cross-validator."""
     cv_config = config["cv"]
@@ -173,6 +182,7 @@ def run_classification(config: dict, data: pd.DataFrame):
     numeric_features, categorical_features = split_numeric_categorical(X, feature_columns)
     if repeat_rate:
         numeric_features = numeric_features + CustomerRepeatRate.OUTPUT
+    customer_levels = _customer_levels(config["preprocessing"], customer_col)
     prep = {
         **config["preprocessing"],
         "numeric_features": numeric_features,
@@ -195,7 +205,7 @@ def run_classification(config: dict, data: pd.DataFrame):
         name = model_cfg["name"]
         log(f"\n=== {name} ===")
         pipeline = build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column,
-                                  repeat_rate=repeat_rate)
+                                  repeat_rate=repeat_rate, customer_levels=customer_levels)
 
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:
@@ -246,7 +256,7 @@ def run_classification(config: dict, data: pd.DataFrame):
             start = time.time()
             nested_folds.append(nested_cross_validate(
                 build_pipeline(prep, model_cfg, selection_cfg, customer_column=weight_column,
-                               repeat_rate=repeat_rate),  # same untuned pipeline
+                               repeat_rate=repeat_rate, customer_levels=customer_levels),  # same untuned pipeline
                 X_train, y_train, dates_train, cv, metrics, selection, tuning_cfg["search_spaces"][name],
                 nested_cfg["n_trials"], tuning_cfg["random_state"], cv_config["n_splits"], gap_days,
                 tuning_cfg.get("n_jobs", 1), nested_cfg.get("min_inner_train_rows", 300), name,
@@ -397,6 +407,12 @@ def run_regression(config: dict, data: pd.DataFrame):
         "numeric_features": numeric_features,
         "categorical_features": categorical_features,
     }
+    # By-customer rare-level grouping needs the customer id in X (never a feature).
+    customer_col = data_config["customer_column"]
+    customer_levels = _customer_levels(prep, customer_col)
+    if customer_levels:
+        X[customer_col] = data_reg[customer_col].to_numpy()
+        X_train, X_test = X.iloc[train_idx], X.iloc[test_idx]
     selection_cfg = reg_cfg.get("feature_selection", {})
     tuning_cfg = reg_cfg.get("tuning", {})
 
@@ -407,7 +423,8 @@ def run_regression(config: dict, data: pd.DataFrame):
     for model_cfg in reg_cfg["models"]:
         name = model_cfg["name"]
         log(f"\n=== {name} ===")
-        pipeline = build_pipeline(prep, model_cfg, selection_cfg, target_type="continuous")
+        pipeline = build_pipeline(prep, model_cfg, selection_cfg, target_type="continuous",
+                                  customer_levels=customer_levels)
 
         search_space = tuning_cfg.get("search_spaces", {}).get(name)
         if tuning_cfg.get("enabled", False) and search_space:

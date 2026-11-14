@@ -79,3 +79,32 @@ class CustomerRepeatRate(BaseEstimator, TransformerMixin):
 
     def get_feature_names_out(self, input_features=None):
         return np.array(self.OUTPUT)
+
+
+class RareLevelsByCustomers(BaseEstimator, TransformerMixin):
+    """Group levels held by fewer than `min_customers` distinct customers into "other" (fitted per fold).
+
+    Rows are not the right unit for customer-level columns (a level seen on 40 rows may be one customer
+    buying 40 times). Levels never seen in training also become "other"; missing values stay missing (the
+    imputer after this step handles them). Columns that are not in X are ignored. The customer id is only
+    read here, it is never a feature.
+    """
+
+    def __init__(self, min_customers: int = 5, columns=None, customer_column: str = "customer_id"):
+        self.min_customers = min_customers
+        self.columns = columns
+        self.customer_column = customer_column
+
+    def fit(self, X, y=None):
+        self.columns_ = [c for c in (self.columns or []) if c in X.columns]
+        self.keep_ = {
+            c: set(X.groupby(c)[self.customer_column].nunique().loc[lambda n: n >= self.min_customers].index)
+            for c in self.columns_
+        }
+        return self
+
+    def transform(self, X):
+        X = X.copy()
+        for c in self.columns_:
+            X[c] = X[c].where(X[c].isna() | X[c].isin(self.keep_[c]), "other")
+        return X
