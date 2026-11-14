@@ -16,10 +16,6 @@ def add_features(df: pd.DataFrame, feature_config: list) -> pd.DataFrame:
             df[name] = df[spec["columns"]].prod(axis=1, min_count=1)
         elif kind == "indicator":
             df[name] = (df[spec["column"]] == spec.get("value", 0)).astype(int)
-        elif kind == "less_than":
-            # 0/1 flag "column < value" that stays missing where the column itself is missing.
-            col = df[spec["column"]]
-            df[name] = (col < spec["value"]).astype(float).where(col.notna())
         elif kind == "missing":
             df[name] = df[spec["column"]].isna().astype(int)
     return df

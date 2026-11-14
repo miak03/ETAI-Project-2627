@@ -19,8 +19,6 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import RobustScaler, TargetEncoder
 from sklearn.utils.validation import has_fit_parameter
 
-from src.customer_features import CustomerRepeatRate, RareLevelsByCustomers
-
 
 class ClipOutliers(BaseEstimator, TransformerMixin):
     """Winsorize numeric columns to percentiles fitted on the training data (leak-safe)."""
@@ -60,27 +58,6 @@ class RareLevelGrouper(BaseEstimator, TransformerMixin):
         return out
 
 
-class LogColumns(BaseEstimator, TransformerMixin):
-    """log1p of the flagged columns (clipped at 0 first), applied to the imputed numeric block.
-
-    `mask` is a list of booleans aligned with the numeric columns; the other columns pass through.
-    """
-
-    def __init__(self, mask=None):
-        self.mask = mask
-
-    def fit(self, X, y=None):
-        self.mask_ = np.asarray(self.mask, dtype=bool)
-        if len(self.mask_) != np.shape(X)[1]:
-            raise ValueError("LogColumns: the number of numeric columns changed after imputation")
-        return self
-
-    def transform(self, X):
-        X = np.array(X, dtype=float)
-        X[:, self.mask_] = np.log1p(np.clip(X[:, self.mask_], 0, None))
-        return X
-
-
 def build_preprocessor(preprocessing_config: dict, numeric_features: list, categorical_features: list,
                        target_type: str = "binary") -> ColumnTransformer:
     """Numeric: median impute + winsorize + robust scale. Categorical: impute + (group rare levels) + target encode.
@@ -92,13 +69,8 @@ def build_preprocessor(preprocessing_config: dict, numeric_features: list, categ
         if target_type == "binary" else \
         KFold(5, shuffle=True, random_state=preprocessing_config.get("random_state", 42))
 
-    # Columns in preprocessing.log_columns get log1p (clipped at 0) after imputing, before winsorizing.
-    log_columns = set(preprocessing_config.get("log_columns") or [])
-    log_mask = [c in log_columns for c in numeric_features]
-    numeric_steps = [("impute", SimpleImputer(strategy=preprocessing_config.get("numeric_strategy", "median")))]
-    if any(log_mask):
-        numeric_steps.append(("log", LogColumns(mask=log_mask)))
-    numeric_pipeline = Pipeline(numeric_steps + [
+    numeric_pipeline = Pipeline([
+        ("impute", SimpleImputer(strategy=preprocessing_config.get("numeric_strategy", "median"))),
         ("clip", ClipOutliers(
             lower=preprocessing_config.get("outlier_lower", 0.0),
             upper=preprocessing_config.get("outlier_upper", 1.0),
@@ -252,30 +224,15 @@ class SmearedPipeline(Pipeline):
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary", customer_column: str | None = None,
-                   repeat_rate: dict | None = None, customer_levels: dict | None = None,
                    smearing: bool = False) -> Pipeline:
-    """Full pipeline: (customer repeat rate) -> preprocess -> (optional) feature selection -> model.
+    """Full pipeline: preprocess -> (optional) feature selection -> model.
 
     `target_type` is "binary" (classification) or "continuous" (regression).
     Pass customer_column to weight training rows by 1 / (rows of that customer).
-    Pass repeat_rate={"m", "customer_column", "date_column"} to add the customer repeat-rate features as
-    the first step (fitted per fold; classification only).
-    Pass customer_levels={"min_customers", "columns", "customer_column"} to group the levels of those
-    categorical columns that fewer than min_customers distinct customers hold into "other" (per fold).
+    Pass smearing=True (regression, log target) to multiply the EUR predictions by the smearing factor.
     """
     regression = target_type == "continuous"
-    steps = []
-    if customer_levels:
-        steps.append(("levels", RareLevelsByCustomers(
-            min_customers=customer_levels["min_customers"], columns=customer_levels["columns"],
-            customer_column=customer_levels["customer_column"],
-        )))
-    if repeat_rate:
-        steps.append(("repeat", CustomerRepeatRate(
-            m=repeat_rate["m"], customer_column=repeat_rate["customer_column"],
-            date_column=repeat_rate["date_column"],
-        )))
-    steps += [
+    steps = [
         ("prep", build_preprocessor(
             preprocessing_config,
             preprocessing_config["numeric_features"],

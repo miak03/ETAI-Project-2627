@@ -60,34 +60,6 @@ test_set:
   size: 0.2
   random_state: 42
 
-# Proposed log1p columns: money, counts and day columns (customer_tenure_days is left as it is).
-log_candidates: &log_candidates
-  - "Total Bruto"
-  - "Total Imp_"
-  - "Total Portes"
-  - "Total Desc_ Linha"
-  - "Total Desc_ Global"
-  - "Custo"
-  - "prior_total_spend"
-  - "prior_mean_purchase_value"
-  - "prior_min_purchase_value"
-  - "prior_max_purchase_value"
-  - "prior_std_purchase_value"
-  - "spend_30d"
-  - "spend_90d"
-  - "spend_180d"
-  - "spend_365d"
-  - "prior_purchase_count"
-  - "purchase_count_30d"
-  - "purchase_count_90d"
-  - "purchase_count_180d"
-  - "purchase_count_365d"
-  - "N_ Detalhes"
-  - "invoice_count_current_purchase"
-  - "days_since_previous_purchase"
-  - "prior_mean_gap_days"
-  - "prior_std_gap_days"
-
 preprocessing:
   numeric_strategy: "median"
   # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
@@ -96,15 +68,6 @@ preprocessing:
   # Group categorical levels with fewer training rows than this into "other" (fitted per fold); null = off.
   min_level_count: 30
   random_state: 42
-  # Numeric columns that get log1p (clipped at 0) after imputing and before winsorizing; columns that
-  # are dropped or not numeric are ignored. [] = off, *log_candidates = the proposed list above.
-  # Off for both tasks: it lowered the CV ROC-AUC of logistic regression (best model) and the regression
-  # hold-out R2 (see README).
-  log_columns: []
-  # Group levels held by fewer than N distinct CUSTOMERS (in the training part) into "other" for the
-  # columns below (fitted per fold, before the row-count grouping); null = off.
-  min_level_customers: null
-  min_level_customers_columns: ["commercial_region", "island"]
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01
   outlier_upper: 0.99
@@ -175,42 +138,6 @@ feature_engineering:
     description: "absolute discount (discount rate x gross total)"
     type: "product"
     columns: ["discount_rate", "Total Bruto"]
-
-# 0/1 flags for "no purchase history yet", from prior_purchase_count (not from isna, which would mix in
-# data errors). Missing history follows the count exactly: count 0 -> all history missing, count 1 ->
-# prior_mean_gap_days / prior_std_gap_days / prior_std_purchase_value, count 2 -> prior_std_gap_days.
-# A missing count gives missing flags. `enabled` is the default for both tasks; `regression.history_flags`
-# can override it.
-history_flags:
-  enabled: false   # off for both tasks: with the exact fill on, no variant beat the baseline on CV (see README)
-  features:
-    - name: "no_prior_purchase"
-      description: "first purchase of the customer (count == 0): all history columns are missing"
-      type: "less_than"
-      column: "prior_purchase_count"
-      value: 1
-    - name: "no_prior_gap"
-      description: "fewer than 2 prior purchases: no gap statistics yet"
-      type: "less_than"
-      column: "prior_purchase_count"
-      value: 2
-    - name: "no_prior_gap_std"
-      description: "fewer than 3 prior purchases: no standard deviation of the gaps yet"
-      type: "less_than"
-      column: "prior_purchase_count"
-      value: 3
-
-# Classification only. customer_repeat_rate = (returns + m * g) / (known_purchases + m): how often the
-# customer came back within 90 days after earlier purchases, shrunk towards the overall rate g. Fitted per
-# fold inside the pipeline (before "prep"); see src/customer_features.py. Adds customer_repeat_rate and
-# known_purchases as features.
-# Compared (date-gap CV, tuning off, all models) for off / m = 2, 5, 10: m = 5 has the best CV (logistic
-# regression 0.7844 vs 0.7831, inside the fold noise), but the customer view gets worse for every m
-# (customer-weighted ROC-AUC 0.664 -> 0.655 at m = 5), so it stays off.
-features:
-  customer_repeat_rate:
-    enabled: false
-    m: 5
 
 feature_selection:
   enabled: true
@@ -367,9 +294,6 @@ regression:
   selection_metric: "neg_rmse_eur"
   # Regression keeps its original categorical handling (the top-level `preprocessing` block now
   # uses a "missing" level and rare-level grouping for classification); these override it.
-  # Overrides history_flags.enabled for the regression (same value for now: off).
-  history_flags:
-    enabled: false
   preprocessing:
     categorical_strategy: "most_frequent"
     min_level_count: null
