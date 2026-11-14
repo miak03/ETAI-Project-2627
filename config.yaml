@@ -61,6 +61,34 @@ test_set:
   size: 0.2
   random_state: 42
 
+# Proposed log1p columns: money, counts and day columns (customer_tenure_days is left as it is).
+log_candidates: &log_candidates
+  - "Total Bruto"
+  - "Total Imp_"
+  - "Total Portes"
+  - "Total Desc_ Linha"
+  - "Total Desc_ Global"
+  - "Custo"
+  - "prior_total_spend"
+  - "prior_mean_purchase_value"
+  - "prior_min_purchase_value"
+  - "prior_max_purchase_value"
+  - "prior_std_purchase_value"
+  - "spend_30d"
+  - "spend_90d"
+  - "spend_180d"
+  - "spend_365d"
+  - "prior_purchase_count"
+  - "purchase_count_30d"
+  - "purchase_count_90d"
+  - "purchase_count_180d"
+  - "purchase_count_365d"
+  - "N_ Detalhes"
+  - "invoice_count_current_purchase"
+  - "days_since_previous_purchase"
+  - "prior_mean_gap_days"
+  - "prior_std_gap_days"
+
 preprocessing:
   numeric_strategy: "median"
   # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
@@ -69,6 +97,9 @@ preprocessing:
   # Group categorical levels with fewer training rows than this into "other" (fitted per fold); null = off.
   min_level_count: 30
   random_state: 42
+  # Numeric columns that get log1p (clipped at 0) after imputing and before winsorizing; columns that
+  # are dropped or not numeric are ignored. [] = off, *log_candidates = the proposed list below.
+  log_columns: []
   # Winsorize numeric features to these percentiles (fitted on train only).
   outlier_lower: 0.01
   outlier_upper: 0.99

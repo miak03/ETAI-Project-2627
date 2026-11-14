@@ -57,6 +57,27 @@ class RareLevelGrouper(BaseEstimator, TransformerMixin):
         return out
 
 
+class LogColumns(BaseEstimator, TransformerMixin):
+    """log1p of the flagged columns (clipped at 0 first), applied to the imputed numeric block.
+
+    `mask` is a list of booleans aligned with the numeric columns; the other columns pass through.
+    """
+
+    def __init__(self, mask=None):
+        self.mask = mask
+
+    def fit(self, X, y=None):
+        self.mask_ = np.asarray(self.mask, dtype=bool)
+        if len(self.mask_) != np.shape(X)[1]:
+            raise ValueError("LogColumns: the number of numeric columns changed after imputation")
+        return self
+
+    def transform(self, X):
+        X = np.array(X, dtype=float)
+        X[:, self.mask_] = np.log1p(np.clip(X[:, self.mask_], 0, None))
+        return X
+
+
 def build_preprocessor(preprocessing_config: dict, numeric_features: list, categorical_features: list,
                        target_type: str = "binary") -> ColumnTransformer:
     """Numeric: median impute + winsorize + robust scale.
@@ -69,8 +90,13 @@ def build_preprocessor(preprocessing_config: dict, numeric_features: list, categ
         if target_type == "binary" else \
         KFold(5, shuffle=True, random_state=preprocessing_config.get("random_state", 42))
 
-    numeric_pipeline = Pipeline([
-        ("impute", SimpleImputer(strategy=preprocessing_config.get("numeric_strategy", "median"))),
+    # Columns in preprocessing.log_columns get log1p (clipped at 0) after imputing, before winsorizing.
+    log_columns = set(preprocessing_config.get("log_columns") or [])
+    log_mask = [c in log_columns for c in numeric_features]
+    numeric_steps = [("impute", SimpleImputer(strategy=preprocessing_config.get("numeric_strategy", "median")))]
+    if any(log_mask):
+        numeric_steps.append(("log", LogColumns(mask=log_mask)))
+    numeric_pipeline = Pipeline(numeric_steps + [
         ("clip", ClipOutliers(
             lower=preprocessing_config.get("outlier_lower", 0.0),
             upper=preprocessing_config.get("outlier_upper", 1.0),
