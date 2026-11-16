@@ -8,6 +8,7 @@
 
 main.py assesses one model, compare_models.py several, train.py assesses the chosen one and saves it.
 """
+import shutil
 import tempfile
 import warnings
 from datetime import datetime
@@ -50,6 +51,13 @@ def find_model(models: list, name: str) -> dict:
 def _cache():
     """A temporary folder for Pipeline(memory=...): reuses the fitted preprocessing/selection across trials."""
     return tempfile.mkdtemp(prefix="etai_cache_")
+
+
+def _release_cache(pipeline, memory) -> None:
+    """Switch the cache off on the returned pipeline and delete its folder (it was only for this assessment)."""
+    if memory:
+        pipeline.set_params(memory=None)
+        shutil.rmtree(memory, ignore_errors=True)
 
 
 def _kept_features(pipeline) -> list:
@@ -175,6 +183,7 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
 
     # Hold-out: fit on the training part, score the latest period.
     pipeline.fit(X_train, y_train)
+    _release_cache(pipeline, memory)
     kept = _kept_features(pipeline)
     prob = pipeline.predict_proba(ctx["X_holdout"])[:, 1]
     holdout = classification_metrics(ctx["y_holdout"], prob, threshold)
@@ -294,6 +303,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
     report += ["", cv_report(fold_scores, metrics, selection, "Cross-validation (tuned)" if tuned else "Cross-validation")]
 
     pipeline.fit(ctx["X_train"], y_fit)
+    _release_cache(pipeline, memory)
     kept = _kept_features(pipeline)
     holdout = regression_metrics(ctx["y_holdout"], to_eur(pipeline.predict(ctx["X_holdout"])))
     log(f"  hold-out RMSE {holdout['rmse']:.2f} · MAE {holdout['mae']:.2f} · R² {holdout['r2']:.4f}")
