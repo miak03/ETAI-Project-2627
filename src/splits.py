@@ -46,3 +46,25 @@ def describe_splits(splits, dates, names=None) -> pd.DataFrame:
             "gap_days": (dates.iloc[va].min() - dates.iloc[tr].max()).days,
         })
     return pd.DataFrame(rows)
+
+
+def make_splits(config: dict, dates):
+    """(cv, train_idx, holdout_idx) from the config.
+
+    Temporal (cv.temporal: true): the latest test_set.size share of rows is the hold-out, the
+    gap_days before it are dropped from the training side, and the training part gets n_splits
+    expanding-window date-gap folds. Otherwise: the last rows are the hold-out and the folds are
+    stratified (only for comparison; the Kaggle test is later in time).
+    """
+    from sklearn.model_selection import StratifiedKFold
+
+    cv_config, size = config["cv"], config["test_set"]["size"]
+    if cv_config.get("temporal", False):
+        gap_days = cv_config.get("gap_days", 0)
+        train_idx, holdout_idx = date_gap_holdout(dates, size, gap_days)
+        dates_train = pd.Series(pd.to_datetime(dates)).iloc[train_idx].reset_index(drop=True)
+        return date_gap_splits(dates_train, cv_config["n_splits"], gap_days), train_idx, holdout_idx
+    idx = np.arange(len(dates))
+    split = int(len(idx) * (1 - size))
+    cv = StratifiedKFold(cv_config["n_splits"], shuffle=True, random_state=config["test_set"]["random_state"])
+    return cv, idx[:split], idx[split:]
