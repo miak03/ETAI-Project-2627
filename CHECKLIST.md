@@ -8,7 +8,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 - ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `config.yaml`, `requirements.txt`.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
-- ✅ `eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
+- ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
 - ✅ Regression (Phase 3); ⬜ deployment (Phase 4), explainability (Phase 5), packaging (Phase 6).
 
@@ -19,12 +19,12 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Model-assessment strategy — temporal with a 98-day gap (`src/splits.py`, `cv.gap_days`): rows sorted by `purchase_date`, latest 20% held out, expanding-window CV; folds and holdout never train on the 98 days before their validation period; same folds for tuning and out-of-fold predictions.
 
 ## Phase 1 — Exploration & cleaning (3 points)
-- ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `eda.ipynb`.
+- ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `notebooks/miguel_eda.ipynb`.
 - ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives); drops `random_noise`, `Total Liquido`, `Total a Pagar`, `commercial_zone`, `payment_type`; categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
 - ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
 - ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, off).
-- ✅ Document every cleaning decision with its rationale — `eda.ipynb` §5.
-- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `eda.ipynb` §6.
+- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2.
+- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
 - ✅ Leak-safe preprocessing inside the pipeline (`src/model.py`): median/most-frequent impute, winsorize (1–99%), `RobustScaler`, `TargetEncoder`.

@@ -6,7 +6,7 @@ from sklearn.model_selection import train_test_split
 
 def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True,
                stats: dict | None = None) -> pd.DataFrame:
-    """Fix the data errors found during EDA (rationale in eda.ipynb).
+    """Fix the data errors found during EDA (rationale in notebooks/miguel_eda.ipynb).
 
     drop_blank_rows=True means training data: row-dropping steps (duplicates, blank rows) only
     apply there, so no Kaggle test row is ever removed.

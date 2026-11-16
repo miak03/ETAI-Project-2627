@@ -57,7 +57,7 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 
 ## Cleaning (summary)
 
-Implemented in `clean_data` and configured in `config.yaml`; rationale in `eda.ipynb`:
+Implemented in `clean_data` and configured in `config.yaml`; rationale in `notebooks/miguel_eda.ipynb`:
 
 - Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates found are all blank rows). `test.csv` rows are never dropped.
 - `prior_mean_purchase_value` is recomputed as `prior_total_spend / prior_purchase_count` where it is inconsistent (corrupted, 1e9 placeholders or sign-flipped); this uses only the row itself, so it also applies to the test rows.
