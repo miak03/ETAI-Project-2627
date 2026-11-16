@@ -6,3 +6,4 @@ optuna>=4.0
 xgboost>=2.0
 lightgbm>=4.0
 pytest>=8.0
+matplotlib>=3.8

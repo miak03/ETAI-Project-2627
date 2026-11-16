@@ -31,19 +31,76 @@ Data lives in `data/Project_data/`.
 
 **Feature groups:** current purchase monetary values (gross/net/tax/shipping/discounts/cost), current purchase details, current categoricals (payment, salesperson, zone, transport, warehouse, document series), historical timing (recency, tenure, prior counts and gaps), rolling frequency/spend (30/90/180/365 days), and a `random_noise` field (assess whether it carries any signal).
 
+## Project structure
+
+The repository follows the structure of the practical-class pipeline: thin entry scripts that call
+small modules in `src/`, every choice in `config.yaml`, and every run written down.
+
+| File | What it does |
+|---|---|
+| `main.py` | Assesses **one** model on one task: no-model floor, untuned CV, tuning (+ optional nested CV), tuned CV, F1 threshold, hold-out evaluation. Adds a row to the scoreboard and writes a report. |
+| `compare_models.py` | Runs the same assessment for several models on the same folds, plus a comparison table and a corrected paired t-test against the best one. |
+| `train.py` | Deployment: assesses the chosen model, refits it on all training rows and saves it (`models/`). |
+| `predict.py` | Deployment: loads the saved models (never retrains) and writes the Kaggle submission and the spend predictions for `test.csv`. |
+| `client.py` | Deployment: for one new purchase, the probability and decision of a repeat purchase and the expected spend. |
+| `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
+| `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
+| `src/features.py` | Row-wise engineered features from the config, and date features. |
+| `src/splits.py` | Date-gap folds and hold-out. |
+| `src/model.py` | Model registry, `VoteSelector` feature selection, customer-weighted / smeared pipelines, `build_pipeline`. |
+| `src/tuning.py` | Optuna tuning and nested cross-validation. |
+| `src/evaluate.py` | Scorers (EUR scorers for the regression), cross-validation with out-of-fold predictions, F1 threshold, hold-out and customer metrics, reports, paired t-test. |
+| `src/experiment.py` | The steps the scripts share: set up a task, assess a model, refit it. |
+| `src/predict.py` | Prediction with the saved models (classification, then spend for the predicted returners). |
+| `src/results.py` | Saving models, run reports, the scoreboard and the versioned submission. |
+| `src/signal.py` | Permutation test of each feature's mutual information with the target (noise detection). |
+| `notebooks/` | Exploration and decision notebooks. |
+
 ## Run the pipeline
 
-Install the packages in `requirements.txt`, then run either task:
+Requires Python 3.10+. Create a virtual environment and install the requirements once.
 
+**Windows (PowerShell or cmd)**
 ```bash
-python main.py --task classification   # repeat_purchase_90d (default)
-python main.py --task regression       # spend_next_90d (returners only)
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
-Each task runs end-to-end: load → clean → join customer features → feature engineering → tune every model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data. Results go to `results/` and the best model to `models/`.
+**Mac / Linux**
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
 
-- **Classification** (`repeat_purchase_90d`, ROC-AUC): writes the versioned Kaggle submission `results/ATI_Group_17_VersionNN.csv`, the full report to `results/test_report.txt`, and `models/best_model.joblib`.
-- **Regression** (`spend_next_90d`, RMSE/MAE/R² in EUR): trains only on customers who actually returned, on `log1p(spend)`; writes `results/regression_report.txt` and `models/best_regressor.joblib`.
+Then, from the repository root (use `python3` on Mac if `python` is not found):
+
+```bash
+# Experiments
+python main.py                                  # assess the classifier named in config.yaml (model:)
+python main.py --model lightgbm                 # assess another classifier from the config
+python main.py --task regression                # assess the regressor (regression.model)
+python compare_models.py                        # all classifiers, same folds, comparison + paired t-test
+python compare_models.py --task regression      # all regressors
+
+# Deployment
+python train.py                                 # train and save both models (models/)
+python predict.py                               # Kaggle submission + spend predictions for test.csv
+python client.py --id 10000006                  # one purchase from test.csv
+python client.py --json "{\"customer_id\": 519184, \"Total Bruto\": 582.05, \"prior_purchase_count\": 122}"
+python client.py --file new_purchase.csv        # purchase(s) with the columns of test.csv
+```
+
+Outputs:
+- `results/runs.csv` — the scoreboard: one row per assessed model (CV mean/std of the selection metric, untuned score, no-model floor, threshold, hold-out scores, tuned hyperparameters, per-fold scores).
+- `results/run_<id>.txt` — the full report of each run (cleaning, splits, per-fold tables, tuning, confusion matrix, feature selection, threshold, hold-out, customer view).
+- `models/classifier.joblib`, `models/regressor.joblib` — the trained models with their threshold / log-target setting.
+- `results/ATI_Group_17_VersionNN.csv` — the Kaggle submission (`ID`, `repeat_purchase_90d`), next free version number.
+- `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return.
+
+The regression model is trained only on customers who actually returned, so `predict.py` and `client.py`
+apply it only to the purchases the classifier predicts will return (the others get an expected spend of 0).
 
 ## Assessment strategy
 
@@ -70,11 +127,11 @@ Implemented in `clean_data` and configured in `config.yaml`; rationale in `noteb
 
 The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
 
-Switch it on in `config.yaml` (`nested_cv.enabled: true`; the models and `n_trials` are set there too) and run `python main.py`. It runs after the normal comparison and does nothing when disabled.
+Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials`) and run `python main.py` (one model) or `python compare_models.py` (several, with the nested vs normal ranking). It does nothing when disabled.
 
 - **How:** for every outer date-gap fold (the normal CV folds), inner date-gap folds (same splitter and `gap_days`) are built from the outer-training rows only; Optuna tunes on them, the best pipeline is refit on the outer-training rows and scored on the outer-validation rows. It uses exactly the same pipeline as the normal run. If an inner fold would have fewer than `min_inner_train_rows` (300) training rows or a single class, fewer inner splits are used for that outer fold (the first, small outer fold may get none and is then scored untuned); this is printed.
 - **Time:** about 260 model fits per model with the default 15 trials and 5 folds, roughly 10–20 minutes in total for the three default models on a laptop (`tuning.n_jobs` runs the tuning folds in parallel; RF / XGBoost / LightGBM already use all cores themselves).
-- **Output:** a table per model, printed and saved to `results/nested_cv.csv` (per outer fold details, i.e. rows, date ranges, inner splits, scores and chosen hyperparameters, in `results/nested_cv_folds.csv`):
+- **Output:** in the run report, per model: the outer folds (rows, date ranges, inner splits, scores and chosen hyperparameters) and a summary:
   - `outer_mean` / `outer_std`: the honest score (mean ± std over the outer folds) and `rank_outer` the ranking by it.
   - `inner_mean`: the best tuning score found inside the outer folds; `optimism` = inner − outer on the tuned folds. A positive value means tuning over-promises. Note the inner folds cover older periods and smaller training sets than the outer folds, so a negative value does not mean there is no optimism, it mostly reflects that difference.
   - `normal_cv` / `rank_normal`: the score and rank from the normal CV, and the run says whether the ranking of the models survives.
@@ -102,12 +159,15 @@ Everything is driven by `config.yaml`. The sections:
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
 | `cv` | temporal folds, classification metrics, selection metric (`roc_auc`) |
-| `models` | the classifiers (name, class, params) |
-| `tuning` | Optuna trials + per-model search spaces |
-| `regression` | the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own feature selection + tuning |
-| `output` | `results_dir`, `model_dir`, submission prefix |
+| `model` / `models` | the classifier main.py and train.py use, and the list of classifiers (name, class, params) |
+| `tuning` | Optuna trials, Pipeline cache, per-model search spaces |
+| `threshold` | how the F1 threshold is chosen (all out-of-fold predictions, or the most recent folds) |
+| `training` / `evaluation` | customer-weighted training; customer-weighted evaluation (top customers) |
+| `nested_cv` | optional honest estimate of tune-then-refit |
+| `regression` | the regressor in use (`regression.model`), the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own preprocessing, feature selection + tuning |
+| `output` | results folder, scoreboard, saved model paths, spend predictions file, submission prefix |
 
-To swap a model, edit `models` (classification) or `regression.models` (regression) — `class` must match one registered in `src/model.py`. To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
+To try another model for one run, pass `--model <name>`; to change the one used for deployment, edit `model` / `regression.model`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
 
 ## What to do next
 
