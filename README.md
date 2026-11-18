@@ -90,6 +90,8 @@ python predict.py                               # Kaggle submission + spend pred
 python client.py --id 10000006                  # one purchase from test.csv
 python client.py --json "{\"customer_id\": 519184, \"Total Bruto\": 582.05, \"prior_purchase_count\": 122}"
 python client.py --file new_purchase.csv        # purchase(s) with the columns of test.csv
+
+streamlit run dashboard.py                            # dashboard for customers 
 ```
 
 Outputs:
