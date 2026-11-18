@@ -1,0 +1,902 @@
+
+"""Commercial Intelligence Dashboard.
+Run with: streamlit run dashboard.py
+"""
+
+import pandas as pd
+import streamlit as st
+
+from main import load_config
+from src.predict import load_models, predict_purchases
+
+
+st.set_page_config(
+    page_title="Commercial Intelligence",
+    page_icon="📊",
+    layout="wide",
+)
+
+st.title("Commercial Intelligence Dashboard")
+
+st.write(
+    "Analyze purchase-level return probabilities and predicted "
+    "spending, alongside aggregated customer statistics."
+)
+
+
+# --------------------------------------------------
+# Helper functions
+# --------------------------------------------------
+
+def add_customer_segments(df):
+    """Assign commercial segments using return decision and spend."""
+
+    df = df.copy()
+
+    if df.empty:
+        df["customer_segment"] = pd.Series(dtype="object")
+        return df
+
+    high_return = df["repeat_purchase_90d"].astype(bool)
+    high_spend = pd.Series(False, index=df.index)
+    returning_spend = df.loc[high_return, "spend_if_returning"].dropna()
+    if not returning_spend.empty:
+        above_median_spend = df["spend_if_returning"].ge(returning_spend.median()).fillna(False)
+        high_spend = high_return & above_median_spend
+
+    nonreturning = ~high_return
+    retention_opportunity = pd.Series(False, index=df.index)
+    nonreturning_probability = df.loc[nonreturning, "return_probability"].dropna()
+    if not nonreturning_probability.empty:
+        retention_opportunity = (
+            nonreturning
+            & df["return_probability"].ge(nonreturning_probability.median()).fillna(False)
+        )
+
+    df["customer_segment"] = "Low priority"
+
+    df.loc[
+        high_return & high_spend,
+        "customer_segment",
+    ] = "High potential"
+
+    df.loc[retention_opportunity, "customer_segment"] = "Retention opportunity"
+
+    df.loc[
+        high_return & ~high_spend,
+        "customer_segment",
+    ] = "Maintain relationship"
+
+    return df
+
+
+def show_segmentation(df, title):
+    """Display segment counts and expected-spend distribution."""
+
+    st.subheader(title)
+
+    if df.empty:
+        st.info("No records available for this analysis.")
+        return
+
+    segment_counts = (
+        df["customer_segment"]
+        .value_counts()
+        .reindex(
+            [
+                "High potential",
+                "Retention opportunity",
+                "Maintain relationship",
+                "Low priority",
+            ],
+            fill_value=0,
+        )
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        st.write("Records by segment")
+        st.bar_chart(segment_counts)
+
+    with right:
+        st.write(
+            "Predicted spend distribution "
+            "(zero for predicted non-returners)"
+        )
+
+        spend = df["expected_spend_next_90d"].dropna()
+
+        if not spend.empty:
+            bins = min(10, max(1, spend.nunique()))
+
+            histogram = pd.cut(
+                spend,
+                bins=bins,
+                include_lowest=True,
+            ).value_counts().sort_index()
+
+            histogram.index = histogram.index.astype(str)
+
+            st.bar_chart(histogram)
+        else:
+            st.info("No expected-spend values available.")
+
+
+def show_recommendations(df, unit_name):
+    """Display commercial recommendations for a dataset."""
+
+    st.subheader("Commercial recommendations")
+
+    if df.empty:
+        st.info("No records available for recommendations.")
+        return
+
+    counts = df["customer_segment"].value_counts()
+
+    high_potential = counts.get("High potential", 0)
+    retention = counts.get("Retention opportunity", 0)
+    maintain = counts.get("Maintain relationship", 0)
+    low_priority = counts.get("Low priority", 0)
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**High potential**")
+        st.write(
+            f"{high_potential:,} {unit_name} are predicted to return "
+            "and have relatively high conditional spending."
+        )
+        st.write("Suggested action: loyalty campaigns and upselling.")
+
+        st.markdown("**Retention opportunity**")
+        st.write(
+            f"{retention:,} {unit_name} are predicted not to return "
+            "but have relatively high return probability compared with "
+            "other predicted non-returners."
+        )
+        st.write("Suggested action: personalized retention campaigns.")
+
+    with col2:
+        st.markdown("**Maintain relationship**")
+        st.write(
+            f"{maintain:,} {unit_name} are predicted to return "
+            "but have relatively low conditional spending."
+        )
+        st.write("Suggested action: cross-selling.")
+
+        st.markdown("**Low priority**")
+        st.write(
+            f"{low_priority:,} {unit_name} are predicted not to return "
+            "and have relatively low return probability compared with "
+            "the retention-opportunity group."
+        )
+        st.write("Suggested action: low-cost automated campaigns.")
+
+
+# --------------------------------------------------
+# 1. Upload purchase data
+# --------------------------------------------------
+
+st.sidebar.header("Data")
+
+uploaded = st.sidebar.file_uploader(
+    "Upload a CSV containing multiple purchase rows",
+    type=["csv"],
+)
+
+if uploaded is None:
+    st.info("Upload a CSV file to generate the commercial dashboard.")
+    st.stop()
+
+
+# --------------------------------------------------
+# 2. Load and validate data
+# --------------------------------------------------
+
+try:
+    purchase = pd.read_csv(uploaded)
+    config = load_config()
+    reference = pd.read_csv("data/Project_data/test.csv")
+
+except Exception as e:
+    st.error("Could not load the uploaded data or configuration.")
+    st.exception(e)
+    st.stop()
+
+
+data_config = config["data"]
+
+id_column = data_config["id_column"]
+customer_column = data_config["customer_column"]
+date_column = data_config["date_column"]
+
+expected_columns = list(reference.columns)
+uploaded_columns = set(purchase.columns)
+
+missing = set(expected_columns) - uploaded_columns
+unexpected = uploaded_columns - set(expected_columns)
+
+if purchase.empty:
+    st.error("The uploaded CSV is empty.")
+    st.stop()
+
+if missing:
+    st.warning(
+        "Some expected columns are absent and will be treated as missing "
+        "values by the prediction pipeline:"
+    )
+    st.write(sorted(missing))
+
+if unexpected:
+    st.warning("Unexpected columns will be ignored:")
+    st.write(sorted(unexpected))
+
+required_columns = {id_column, customer_column, date_column}
+
+if not required_columns.issubset(expected_columns):
+    st.error(
+        "The reference dataset is missing one or more columns "
+        "needed for customer-level analysis."
+    )
+    st.stop()
+
+# Match the reference schema; absent fields become missing values.
+purchase = purchase.reindex(columns=expected_columns).copy().reset_index(drop=True)
+
+# Report missing values.
+missing_values = purchase.isna().sum()
+missing_values = missing_values[missing_values > 0]
+
+if not missing_values.empty:
+    st.warning(
+        "Some uploaded values are missing. The fitted preprocessing "
+        "pipeline handles missing feature values where configured."
+    )
+    st.dataframe(
+        missing_values.rename("Missing values").to_frame(),
+        use_container_width=True,
+    )
+
+
+# --------------------------------------------------
+# 3. Generate predictions
+# --------------------------------------------------
+
+st.header("Predictions")
+
+try:
+    classifier, regressor = load_models(config)
+    predictions = predict_purchases(
+        purchase,
+        config,
+        classifier,
+        regressor,
+    ).reset_index(drop=True)
+    predictions = predictions.rename(
+        columns={
+            "probability": "return_probability",
+            config["regression"]["target"]: "spend_if_returning",
+        }
+    )
+    predictions["expected_spend_next_90d"] = predictions["spend_if_returning"]
+
+except Exception as e:
+    st.error("Prediction failed.")
+    st.exception(e)
+    st.stop()
+
+
+if len(predictions) != len(purchase):
+    st.error(
+        "The number of predictions does not match the number "
+        "of uploaded purchase rows."
+    )
+    st.stop()
+
+
+# Attach identifiers and dates from the original upload.
+metadata = purchase[
+    [id_column, customer_column, date_column]
+].copy()
+
+prediction_values = predictions.drop(
+    columns=[id_column, customer_column, date_column],
+    errors="ignore",
+)
+
+purchase_results = pd.concat(
+    [metadata, prediction_values],
+    axis=1,
+)
+
+purchase_results[date_column] = pd.to_datetime(
+    purchase_results[date_column],
+    errors="coerce",
+)
+
+required_prediction_columns = [
+    "return_probability",
+    "repeat_purchase_90d",
+    "spend_if_returning",
+    "expected_spend_next_90d",
+]
+
+missing_predictions = [
+    col for col in required_prediction_columns
+    if col not in purchase_results.columns
+]
+
+if missing_predictions:
+    st.error(
+        "Prediction output is missing required columns: "
+        + ", ".join(missing_predictions)
+    )
+    st.stop()
+
+
+# --------------------------------------------------
+# 4. Build customer-level dataset
+# --------------------------------------------------
+
+# Keep every purchase in purchase_results.
+# For customer_results, use only the latest purchase per customer.
+
+identified = purchase_results[
+    purchase_results[customer_column].notna()
+].copy()
+
+customer_results = (
+    identified
+    .sort_values(
+        date_column,
+        kind="stable",
+        na_position="first",
+    )
+    .drop_duplicates(
+        subset=[customer_column],
+        keep="last",
+    )
+    .copy()
+)
+
+purchase_counts = identified.groupby(customer_column).size()
+
+customer_results["purchase_count_in_upload"] = (
+    customer_results[customer_column].map(purchase_counts)
+)
+
+# Assign segments independently at each analysis level.
+purchase_results = add_customer_segments(purchase_results)
+customer_results = add_customer_segments(customer_results)
+
+
+# --------------------------------------------------
+# 5. Overview
+# --------------------------------------------------
+
+st.header("Commercial overview")
+
+total_purchases = len(purchase_results)
+total_customers = purchase_results[customer_column].nunique()
+missing_customer_ids = purchase_results[customer_column].isna().sum()
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric("Purchase rows scored", f"{total_purchases:,}")
+col2.metric("Unique customers", f"{total_customers:,}")
+col3.metric("Rows without customer ID", f"{missing_customer_ids:,}")
+
+if missing_customer_ids:
+    st.info(
+        "Rows without a customer ID are included in purchase-level "
+        "analysis but excluded from customer-level analysis."
+    )
+
+
+# --------------------------------------------------
+# 6. Purchase-level KPIs
+# --------------------------------------------------
+
+st.header("Purchase-level performance")
+
+purchase_return_rate = (
+    purchase_results["repeat_purchase_90d"].astype(bool).mean()
+)
+
+purchase_not_returning = (
+    ~purchase_results["repeat_purchase_90d"].astype(bool)
+).sum()
+
+purchase_expected_spend = (
+    purchase_results["expected_spend_next_90d"].sum()
+)
+
+col1, col2, col3, col4 = st.columns(4)
+
+col1.metric("Purchases scored", f"{total_purchases:,}")
+
+col2.metric(
+    "Predicted return rate",
+    f"{purchase_return_rate:.1%}",
+)
+
+col3.metric(
+    "Predicted not to return",
+    f"{purchase_not_returning:,}",
+)
+
+col4.metric(
+    "Sum of purchase-level expected spend",
+    f"€{purchase_expected_spend:,.2f}",
+)
+
+st.caption(
+    "The purchase-level expected-spend sum includes separate forecasts "
+    "for each purchase. It may count overlapping 90-day forecast windows "
+    "for the same customer, so it should not be interpreted as unique "
+    "customer-level revenue."
+)
+
+show_segmentation(
+    purchase_results,
+    "Purchase-level segmentation",
+)
+
+show_recommendations(
+    purchase_results,
+    "purchases",
+)
+
+
+# --------------------------------------------------
+# 7. Customer-level KPIs
+# --------------------------------------------------
+
+st.divider()
+st.header("Customer-level performance")
+
+if customer_results.empty:
+    st.info("No identified customers are available.")
+else:
+    customer_return_rate = (
+        customer_results["repeat_purchase_90d"].astype(bool).mean()
+    )
+
+    customer_not_returning = (
+        ~customer_results["repeat_purchase_90d"].astype(bool)
+    ).sum()
+
+    customer_expected_spend = (
+        customer_results["expected_spend_next_90d"].sum()
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Unique customers",
+        f"{len(customer_results):,}",
+    )
+
+    col2.metric(
+        "Predicted return rate",
+        f"{customer_return_rate:.1%}",
+    )
+
+    col3.metric(
+        "Predicted not to return",
+        f"{customer_not_returning:,}",
+    )
+
+    col4.metric(
+        "Expected spend across customers",
+        f"€{customer_expected_spend:,.2f}",
+    )
+
+    st.caption(
+        "Each customer is counted once, using the prediction from "
+        "their latest uploaded purchase. This is the preferred view "
+        "for customer-level commercial planning."
+    )
+
+    show_segmentation(
+        customer_results,
+        "Customer segmentation",
+    )
+
+    show_recommendations(
+        customer_results,
+        "customers",
+    )
+
+# --------------------------------------------------
+# 8. Customer Explorer
+# --------------------------------------------------
+
+st.divider()
+st.header("Customer Explorer")
+
+st.write(
+    "Explore individual customers, compare top customers, "
+    "and analyse their historical purchase spending."
+)
+
+# Identify available purchase-value columns.
+spend_options = [
+    col for col in ["Total Liquido", "Total a Pagar"]
+    if col in purchase.columns
+]
+
+if not spend_options:
+    st.warning(
+        "No recognised purchase-value column was found. "
+        "Customer spending history cannot be displayed."
+    )
+else:
+    # Let the user choose which purchase value to analyse.
+    spend_column = st.selectbox(
+        "Select purchase value:",
+        spend_options,
+        help=(
+            "Choose the column that represents the value "
+            "of an individual purchase."
+        ),
+    )
+
+    # Prepare the original purchase data.
+    history_data = purchase[
+        [customer_column, date_column, spend_column]
+    ].copy()
+
+    history_data[date_column] = pd.to_datetime(
+        history_data[date_column],
+        errors="coerce",
+    )
+
+    history_data[spend_column] = pd.to_numeric(
+        history_data[spend_column],
+        errors="coerce",
+    )
+
+    history_data = history_data.dropna(
+        subset=[customer_column]
+    )
+
+    # Calculate historical statistics for each customer.
+    customer_history = (
+        history_data.groupby(customer_column)
+        .agg(
+            total_purchases=(spend_column, "count"),
+            total_historical_spend=(
+                spend_column,
+                "sum",
+            ),
+            average_purchase_value=(
+                spend_column,
+                "mean",
+            ),
+            first_purchase=(date_column, "min"),
+            last_purchase=(date_column, "max"),
+        )
+        .reset_index()
+    )
+
+    if customer_history.empty:
+        st.info("No customer purchase history is available.")
+
+    else:
+        # ------------------------------------------
+        # Customer search
+        # ------------------------------------------
+
+        st.subheader("Search for a customer")
+
+        search_id = st.text_input(
+            "Enter customer ID:",
+            placeholder="Type a customer ID...",
+        )
+
+        if search_id.strip():
+
+            matching_customers = history_data[
+                history_data[customer_column]
+                .astype(str)
+                .str.strip()
+                == search_id.strip()
+            ]
+
+            if matching_customers.empty:
+                st.warning("No customer found with that ID.")
+
+            else:
+                selected_id = matching_customers[
+                    customer_column
+                ].iloc[0]
+
+                customer_purchases = (
+                    matching_customers
+                    .sort_values(
+                        date_column,
+                        ascending=True,
+                    )
+                )
+
+                customer_stats = customer_history[
+                    customer_history[customer_column]
+                    == selected_id
+                ].iloc[0]
+
+                # Find the latest model prediction.
+                latest_prediction = customer_results[
+                    customer_results[customer_column]
+                    == selected_id
+                ]
+
+                st.markdown(
+                    f"### Customer: {selected_id}"
+                )
+
+                # Historical KPIs.
+                col1, col2, col3 = st.columns(3)
+
+                col1.metric(
+                    "Total purchases",
+                    f"{int(customer_stats['total_purchases']):,}",
+                )
+
+                col2.metric(
+                    "Total historical spend",
+                    f"€{customer_stats['total_historical_spend']:,.2f}",
+                )
+
+                col3.metric(
+                    "Average purchase value",
+                    f"€{customer_stats['average_purchase_value']:,.2f}",
+                )
+
+                col1, col2 = st.columns(2)
+
+                first_date = customer_stats["first_purchase"]
+                last_date = customer_stats["last_purchase"]
+
+                col1.metric(
+                    "First recorded purchase",
+                    first_date.strftime("%d/%m/%Y")
+                    if pd.notna(first_date)
+                    else "Unavailable",
+                )
+
+                col2.metric(
+                    "Latest recorded purchase",
+                    last_date.strftime("%d/%m/%Y")
+                    if pd.notna(last_date)
+                    else "Unavailable",
+                )
+
+                # Latest prediction.
+                st.markdown("#### Latest model prediction")
+
+                if not latest_prediction.empty:
+                    latest_prediction = (
+                        latest_prediction
+                        .sort_values(
+                            date_column,
+                            na_position="first",
+                        )
+                        .iloc[-1]
+                    )
+
+                    col1, col2, col3 = st.columns(3)
+
+                    col1.metric(
+                        "Return probability",
+                        f"{latest_prediction['return_probability']:.1%}",
+                    )
+
+                    col2.metric(
+                        "Predicted conditional spend",
+                        f"€{latest_prediction['spend_if_returning']:,.2f}",
+                    )
+
+                    col3.metric(
+                        "Expected spend",
+                        f"€{latest_prediction['expected_spend_next_90d']:,.2f}",
+                    )
+
+                else:
+                    st.info(
+                        "No model prediction is available for this customer."
+                    )
+
+                # Historical spending chart.
+                st.markdown("#### Historical spending")
+
+                chart_data = (
+                    customer_purchases
+                    .dropna(subset=[date_column, spend_column])
+                    .sort_values(date_column)
+                    .set_index(date_column)[[spend_column]]
+                )
+
+                if not chart_data.empty:
+                    st.line_chart(chart_data)
+                else:
+                    st.info(
+                        "No dated purchase values are available "
+                        "for the spending chart."
+                    )
+
+                # Historical purchase table.
+                st.markdown("#### Previous purchases")
+
+                purchase_table = (
+                    customer_purchases[
+                        [date_column, spend_column]
+                    ]
+                    .sort_values(
+                        date_column,
+                        ascending=False,
+                        na_position="last",
+                    )
+                    .rename(
+                        columns={
+                            date_column: "Purchase date",
+                            spend_column: "Purchase value",
+                        }
+                    )
+                )
+
+                st.dataframe(
+                    purchase_table,
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+        else:
+            st.info(
+                "Enter a customer ID above to explore their "
+                "purchase history and latest prediction."
+            )
+
+        # ------------------------------------------
+        # Top 10 customers
+        # ------------------------------------------
+
+        st.divider()
+        st.subheader("Top 10 customers")
+
+        ranking_options = {
+            "Total historical spend": "total_historical_spend",
+            "Number of purchases": "total_purchases",
+            "Average purchase value": "average_purchase_value",
+        }
+
+        ranking_choice = st.selectbox(
+            "Rank customers by:",
+            list(ranking_options.keys()),
+        )
+
+        ranking_column = ranking_options[ranking_choice]
+
+        top_customers = (
+            customer_history
+            .sort_values(
+                ranking_column,
+                ascending=False,
+            )
+            .head(10)
+            .copy()
+        )
+
+        top_customers = top_customers.rename(
+            columns={
+                customer_column: "Customer ID",
+                "total_purchases": "Number of purchases",
+                "total_historical_spend": "Total historical spend",
+                "average_purchase_value": "Average purchase value",
+                "first_purchase": "First purchase",
+                "last_purchase": "Last purchase",
+            }
+        )
+
+        st.dataframe(
+            top_customers,
+            use_container_width=True,
+            hide_index=True,
+        )
+
+        st.caption(
+            "Rankings are calculated from the actual purchase "
+            "records in the uploaded file, not model predictions."
+        )
+
+
+# --------------------------------------------------
+# 9. Detailed prediction tables
+# --------------------------------------------------
+
+st.divider()
+st.header("Detailed predictions")
+
+view = st.radio(
+    "Choose analysis level:",
+    ["Purchase-level", "Customer-level"],
+    horizontal=True,
+)
+
+if view == "Purchase-level":
+    displayed_results = purchase_results
+    st.write(
+        "Each row represents an individual purchase. "
+        "Customers may appear multiple times."
+    )
+else:
+    displayed_results = customer_results
+    st.write(
+        "Each customer appears once, using their latest purchase."
+    )
+
+if displayed_results.empty:
+    st.info("No records available for this view.")
+else:
+    sort_by = st.selectbox(
+        "Sort by:",
+        [
+            "expected_spend_next_90d",
+            "return_probability",
+            "spend_if_returning",
+            date_column,
+        ],
+    )
+
+    sorted_results = displayed_results.sort_values(
+        by=sort_by,
+        ascending=False,
+        na_position="last",
+    )
+
+    st.dataframe(
+        sorted_results,
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    filename = (
+        "purchase_predictions.csv"
+        if view == "Purchase-level"
+        else "customer_summary.csv"
+    )
+
+    st.download_button(
+        f"Download {view.lower()} results",
+        sorted_results.to_csv(index=False).encode("utf-8"),
+        file_name=filename,
+        mime="text/csv",
+    )
+
+
+# --------------------------------------------------
+# 10. Download both datasets
+# --------------------------------------------------
+
+st.divider()
+st.header("Export results")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.download_button(
+        "Download all purchase predictions",
+        purchase_results.to_csv(index=False).encode("utf-8"),
+        file_name="commercial_purchase_predictions.csv",
+        mime="text/csv",
+    )
+
+with col2:
+    st.download_button(
+        "Download customer summary",
+        customer_results.to_csv(index=False).encode("utf-8"),
+        file_name="commercial_customer_summary.csv",
+        mime="text/csv",
+        disabled=customer_results.empty,
+    )
