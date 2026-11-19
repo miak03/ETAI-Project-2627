@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual env
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Generated artifacts
+models/
+results/

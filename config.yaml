@@ -1,59 +1,359 @@
 data:
   path: "data/Project_data/train.csv"
+  test_path: "data/Project_data/test.csv"
+  # Column used to sort rows chronologically (test rows are later purchases).
+  date_column: "purchase_date"
   target: "repeat_purchase_90d"
-  # Keep IDs, future targets out of the model features.
+  id_column: "ID"
+  customer_column: "customer_id"
+  # Training data only: drop exact duplicate rows (identical in every column except the ID).
+  drop_duplicates: true
+  # Keep IDs and future targets out of the model features.
   drop_columns:
     - "ID"
     - "customer_id"
-    - "random_noise"
     - "spend_next_90d"
     - "purchase_date"
+    - "random_noise"   # planted decoy (single-feature AUC ~0.505)
+  # Row-wise repairs: where column != numerator / denominator (|diff| > tolerance, denominator > 0),
+  # recompute it from the row itself (applied to train and test; uses no other rows).
+  recompute_columns:
+    - column: "prior_mean_purchase_value"
+      numerator: "prior_total_spend"
+      denominator: "prior_purchase_count"
+      tolerance: 0.01
+      fill_missing: true   # also fill missing values when total and count are known (count > 0)
+  # Row-wise validity rules; a value outside them is set to NaN (train and test, uses only the row).
+  # Valid range is [min_value, max_value); at_least / at_most compare with another column
+  # (at_most with a list = sum of those columns).
+  row_constraints:
+    - column: "spend_365d"
+      min_value: 0
+      max_value: 100000000      # 1e8 placeholders (max legitimate ~523k)
+      at_least: "spend_180d"
+      # Rolling windows exclude the current purchase, so prior 365-day spend cannot exceed all
+      # prior spend (the strict <= prior_total_spend is the correct bound; the 0.01 tolerance
+      # absorbs the floating-point noise of rows where they are exactly equal).
+      at_most: ["prior_total_spend"]
+    - column: "prior_max_purchase_value"
+      at_most: ["prior_total_spend"]   # the max cannot exceed the total (the total is consistent)
+  # Columns whose negative values are encoding errors -> null.
+  non_negative_columns:
+    - "days_since_previous_purchase"
+    - "prior_mean_purchase_value"
+    - "prior_mean_gap_days"
+    - "spend_365d"
+  # Dropped after feature engineering (the engineered ratios still use them):
+  # Total Liquido = Bruto - both discounts, and Total a Pagar = Liquido + Imp_, exactly.
+  drop_after_features:
+    - "Total Liquido"
+    - "Total a Pagar"
+  # Optional extra table, joined on join_key (numeric vs categorical auto-detected).
+  join_path: "data/Project_data/clientes.csv"
+  join_key: "customer_id"
+  join_features:
+    - "customer_since_year"
+    - "commercial_region"
+    - "island"
 
 test_set:
   size: 0.2
   random_state: 42
 
 preprocessing:
-  numeric_features:
-    - "Total a Pagar"
-    - "Total Bruto"
-    - "Total Liquido"
-    - "Total Imp_"
-    - "Total Portes"
-    - "Total Desc_ Global"
-    - "Total Desc_ Linha"
-    - "Custo"
-    - "N_ Detalhes"
-    - "invoice_count_current_purchase"
-    - "days_since_previous_purchase"
-    - "customer_tenure_days"
-    - "prior_purchase_count"
-    - "prior_total_spend"
-    - "prior_mean_purchase_value"
-    - "prior_std_purchase_value"
-    - "prior_min_purchase_value"
-    - "prior_max_purchase_value"
-    - "prior_mean_gap_days"
-    - "prior_std_gap_days"
-    - "purchase_count_30d"
-    - "spend_30d"
-    - "purchase_count_90d"
-    - "spend_90d"
-    - "purchase_count_180d"
-    - "spend_180d"
-    - "purchase_count_365d"
-    - "spend_365d"
-  categorical_features:
-    - "payment_type"
-    - "salesperson"
-    - "commercial_zone"
-    - "transport_method"
-    - "warehouse"
-    - "document_series"
+  numeric_strategy: "median"
+  # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
+  categorical_strategy: "constant"
+  categorical_fill_value: "missing"
+  # Group categorical levels with fewer training rows than this into "other" (fitted per fold); null = off.
+  min_level_count: 30
+  random_state: 42
+  # Winsorize numeric features to these percentiles (fitted on train only).
+  outlier_lower: 0.01
+  outlier_upper: 0.99
 
-model:
-  params:
-    random_state: 42
+# Row-wise engineered features, computable at purchase time (leak-safe).
+feature_engineering:
+  - name: "discount_rate"
+    description: "share of the gross total given as a discount"
+    type: "ratio"
+    numerator: ["Total Desc_ Global", "Total Desc_ Linha"]
+    denominator: ["Total Bruto"]
+  - name: "tax_rate"
+    description: "tax burden relative to the net total"
+    type: "ratio"
+    numerator: ["Total Imp_"]
+    denominator: ["Total Liquido"]
+  - name: "shipping_rate"
+    description: "shipping cost as a share of the amount to pay"
+    type: "ratio"
+    numerator: ["Total Portes"]
+    denominator: ["Total a Pagar"]
+  - name: "cost_ratio"
+    description: "cost relative to the gross total (margin proxy)"
+    type: "ratio"
+    numerator: ["Custo"]
+    denominator: ["Total Bruto"]
+  - name: "avg_item_value"
+    description: "average ticket per detail line"
+    type: "ratio"
+    numerator: ["Total a Pagar"]
+    denominator: ["N_ Detalhes"]
+  - name: "new_customer"
+    description: "first purchase flag (no prior purchases)"
+    type: "indicator"
+    column: "prior_purchase_count"
+    value: 0
+  - name: "purchase_frequency"
+    description: "purchase rhythm (prior purchases per tenure day)"
+    type: "ratio"
+    numerator: ["prior_purchase_count"]
+    denominator: ["customer_tenure_days"]
+  - name: "recency_ratio"
+    description: "how recent the last purchase is relative to tenure"
+    type: "ratio"
+    numerator: ["days_since_previous_purchase"]
+    denominator: ["customer_tenure_days"]
+  - name: "recent_activity_ratio"
+    description: "recent momentum (30d vs 90d activity)"
+    type: "ratio"
+    numerator: ["purchase_count_30d"]
+    denominator: ["purchase_count_90d"]
+  - name: "gap_regularity"
+    description: "regularity of purchase gaps (coefficient of variation)"
+    type: "ratio"
+    numerator: ["prior_std_gap_days"]
+    denominator: ["prior_mean_gap_days"]
+  - name: "avg_recent_order_value"
+    description: "average value of recent orders (90d)"
+    type: "ratio"
+    numerator: ["spend_90d"]
+    denominator: ["purchase_count_90d"]
+  - name: "spend_momentum"
+    description: "recent spend vs slightly older spend (30d vs 90d)"
+    type: "ratio"
+    numerator: ["spend_30d"]
+    denominator: ["spend_90d"]
+  - name: "discount_impact"
+    description: "absolute discount (discount rate x gross total)"
+    type: "product"
+    columns: ["discount_rate", "Total Bruto"]
+
+feature_selection:
+  enabled: true
+  min_votes: 2
+  random_state: 42
+
+cv:
+  n_splits: 5
+  # Time-series CV: no shuffle, so a fold never sees future purchases.
+  temporal: true
+  # Days between the last training row and the first validation row. Labels look 90 days ahead
+  # and the Kaggle test starts 98 days after training ends, so this removes leakage.
+  gap_days: 98
+  metrics:
+    - "roc_auc"
+    - "average_precision"
+    - "f1"
+    - "balanced_accuracy"
+    - "accuracy"
+  selection_metric: "roc_auc"
+
+# F1 threshold of the final model: "all" = from all out-of-fold predictions, "recent" = from the last
+# `recent_folds` folds only (both are always logged with the hold-out F1 they would give).
+threshold:
+  method: "all"
+  recent_folds: 2
+
+training:
+  # Weight each training row by 1 / (rows of its customer in the training part), in every fit (the weights go
+  # to the final model only, not to the feature selector). On: same CV ROC-AUC (logistic regression 0.7829 vs
+  # 0.7824) but the customer-weighted ROC-AUC rises for all five models (best model 0.663 -> 0.704) and the
+  # customer-weighted F1 0.447 -> 0.494.
+  customer_weighting: true
+
+evaluation:
+  # Also report the scores weighted by 1 / (rows of the customer) and without the N biggest customers.
+  top_customers: 10
+
+# The classifier train.py deploys: "auto" = train.py assesses every model below and picks one with `selection`;
+# a model name pins that model. main.py needs a name (--model or here); compare_models.py assesses all of them.
+# Override for one run with: python main.py --model <name>
+model: "auto"
+
+models:
+  - name: "logistic_regression"
+    class: "LogisticRegression"
+    params:
+      max_iter: 5000
+      class_weight: "balanced"
+      random_state: 42
+  - name: "random_forest"
+    class: "RandomForestClassifier"
+    params:
+      n_estimators: 300
+      class_weight: "balanced"
+      random_state: 42
+      n_jobs: -1
+  - name: "hist_gradient_boosting"
+    class: "HistGradientBoostingClassifier"
+    params:
+      random_state: 42
+  - name: "xgboost"
+    class: "XGBClassifier"
+    params:
+      eval_metric: "logloss"
+      random_state: 42
+      n_jobs: -1
+  - name: "lightgbm"
+    class: "LGBMClassifier"
+    params:
+      class_weight: "balanced"
+      random_state: 42
+      n_jobs: -1
+      verbosity: -1
+
+# How train.py picks the final model when model / regression.model is "auto". Every model is tuned and
+# cross-validated on the same date-gap folds; the selection metric is cv.selection_metric / regression.selection_metric.
+selection:
+  rule: "one_se"         # "best" = highest CV score; "one_se" = simplest model within one standard error of the
+                         # best (cut-off = best mean - std / sqrt(n_folds); Hastie, Tibshirani & Friedman, The
+                         # Elements of Statistical Learning, 2009, sec. 7.10); "one_std" = cut-off best mean - std
+                         # (looser); default one_se
+  complexity_order:      # simplest first
+    classification: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
+    regression: ["linear_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
+
+tuning:
+  enabled: true
+  n_trials: 30
+  random_state: 42
+  # Parallel CV folds inside the tuning (RF / XGBoost / LightGBM already use all cores themselves).
+  n_jobs: 1
+  # Cache the fitted preprocessing + feature selection (Pipeline memory) so trials don't refit them.
+  cache: true
+  search_spaces:
+    logistic_regression:
+      model__C: {type: float, low: 0.001, high: 10.0, log: true}
+      model__solver: {type: categorical, choices: ["lbfgs", "saga"]}
+      select__min_votes: {type: int, low: 1, high: 3}
+    random_forest:
+      model__n_estimators: {type: int, low: 100, high: 600, log: true}
+      model__max_depth: {type: int, low: 3, high: 20}
+      model__min_samples_leaf: {type: int, low: 1, high: 100, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    hist_gradient_boosting:
+      model__max_iter: {type: int, low: 50, high: 500, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+      model__min_samples_leaf: {type: int, low: 5, high: 200, log: true}
+      model__l2_regularization: {type: float, low: 0.000001, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    xgboost:
+      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__max_depth: {type: int, low: 1, high: 8}
+      model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+      model__subsample: {type: float, low: 0.5, high: 1.0}
+      model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+      model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+    lightgbm:
+      model__n_estimators: {type: int, low: 50, high: 600, log: true}
+      model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+      model__num_leaves: {type: int, low: 15, high: 127, log: true}
+      model__min_child_samples: {type: int, low: 5, high: 200, log: true}
+      model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
+      select__min_votes: {type: int, low: 1, high: 3}
+
+# Optional honest estimate of "tune with Optuna, then refit" (slow; the final model is not affected).
+# Every outer date-gap fold is tuned on inner date-gap folds built from its own training rows.
+nested_cv:
+  enabled: false
+  n_trials: 15   # the full run used 15 (30 would not fit the time budget: ~34 min for the classification at 15)
+  # Runs for every classifier main.py / compare_models.py assesses (choose them with --model / --models).
+  # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
+  min_inner_train_rows: 300
 
 output:
   results_dir: "results"
+  # One row per assessed model (main.py / compare_models.py / train.py), appended run after run.
+  scoreboard: "results/runs.csv"
+  # train.py saves the deployed models here; predict.py and client.py only load them (never retrain).
+  classifier_path: "models/classifier.joblib"
+  regressor_path: "models/regressor.joblib"
+  # predict.py: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
+  spend_predictions: "results/spend_predictions.csv"
+  # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
+  submission_prefix: "ATI_Group_17"
+
+# Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
+regression:
+  target: "spend_next_90d"
+  # The regressor train.py deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
+  # training spend, same folds) is reported with every run.
+  model: "auto"
+  # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
+  # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
+  smearing: false
+  # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
+  log_target: true
+  models:
+    - name: "linear_regression"
+      class: "LinearRegression"
+      params: {}
+    - name: "random_forest"
+      class: "RandomForestRegressor"
+      params: {n_estimators: 300, random_state: 42, n_jobs: -1}
+    - name: "hist_gradient_boosting"
+      class: "HistGradientBoostingRegressor"
+      params: {random_state: 42}
+    - name: "xgboost"
+      class: "XGBRegressor"
+      params: {random_state: 42, n_jobs: -1}
+    - name: "lightgbm"
+      class: "LGBMRegressor"
+      params: {random_state: 42, n_jobs: -1, verbosity: -1}
+  metrics: ["neg_rmse_eur", "neg_mae_eur", "r2_eur"]
+  selection_metric: "neg_rmse_eur"
+  # Regression keeps its original categorical handling (the top-level `preprocessing` block now
+  # uses a "missing" level and rare-level grouping for classification); these override it.
+  preprocessing:
+    categorical_strategy: "most_frequent"
+    min_level_count: null
+  feature_selection:
+    enabled: true
+    min_votes: 2
+    random_state: 42
+  tuning:
+    enabled: true
+    n_trials: 30
+    random_state: 42
+    cache: true
+    search_spaces:
+      random_forest:
+        model__n_estimators: {type: int, low: 100, high: 600, log: true}
+        model__max_depth: {type: int, low: 3, high: 20}
+        model__min_samples_leaf: {type: int, low: 1, high: 100, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      hist_gradient_boosting:
+        model__max_iter: {type: int, low: 50, high: 500, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_leaf_nodes: {type: int, low: 2, high: 63, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      xgboost:
+        model__n_estimators: {type: int, low: 50, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__max_depth: {type: int, low: 1, high: 8}
+        model__min_child_weight: {type: float, low: 1.0, high: 50.0, log: true}
+        model__subsample: {type: float, low: 0.5, high: 1.0}
+        model__colsample_bytree: {type: float, low: 0.5, high: 1.0}
+        model__reg_lambda: {type: float, low: 0.01, high: 10.0, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
+      lightgbm:
+        model__n_estimators: {type: int, low: 50, high: 600, log: true}
+        model__learning_rate: {type: float, low: 0.01, high: 0.3, log: true}
+        model__num_leaves: {type: int, low: 15, high: 127, log: true}
+        model__min_child_samples: {type: int, low: 5, high: 200, log: true}
+        model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}

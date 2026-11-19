@@ -1,0 +1,38 @@
+"""Prediction with the saved models (never trains): shared by predict.py and client.py.
+
+Coherence between the two tasks: the regressor was trained only on customers who returned, so it is
+only applied to the purchases the classifier predicts will return; for the others the expected spend
+is 0.
+"""
+import numpy as np
+import pandas as pd
+
+from src.data import build_X, load_scoring_data
+from src.results import load_model
+
+
+def load_models(config: dict) -> tuple:
+    """(classifier bundle, regressor bundle) saved by train.py."""
+    return load_model(config["output"]["classifier_path"]), load_model(config["output"]["regressor_path"])
+
+
+def predict_purchases(raw: pd.DataFrame, config: dict, classifier: dict, regressor: dict | None) -> pd.DataFrame:
+    """For every purchase: probability of returning, decision at the saved threshold, expected spend.
+
+    `raw` has the columns of test.csv (one row per purchase). Rows are cleaned with the same row-wise
+    rules as training and are never dropped; each row is predicted on its own.
+    """
+    data_config = config["data"]
+    rows = load_scoring_data(raw, config)
+    drop = [data_config["target"], config["regression"]["target"], *data_config.get("drop_columns", [])]
+    X = build_X(rows, config, drop, keep_customer=True)
+
+    prob = classifier["pipeline"].predict_proba(X)[:, 1]
+    decision = (prob >= classifier["threshold"]).astype(int)
+    spend = np.zeros(len(X))
+    if regressor is not None and decision.any():
+        pred = regressor["pipeline"].predict(X[decision == 1])
+        spend[decision == 1] = np.clip(np.expm1(pred) if regressor["log_target"] else pred, 0, None)
+    return pd.DataFrame({data_config["id_column"]: rows[data_config["id_column"]].to_numpy(),
+                         "probability": prob, data_config["target"]: decision,
+                         config["regression"]["target"]: spend})

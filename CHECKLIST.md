@@ -6,43 +6,47 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold: `src/` modules, `data/`, `main.py`, `config.yaml`, `requirements.txt`.
-- ✅ Data loading + feature/target split + stratified train/test split (`src/data.py`, `src/preprocessing.py`).
-- 🟡 `eda.ipynb` — first-pass EDA only (shape, dtypes, target, some numeric features).
-- ⬜ Everything else: cleaning, classification, regression, deployment, explainability, submission.
+- ✅ Repo scaffold in the practical-class structure: `main.py` (one model) + `compare_models.py` + `train.py` / `predict.py` / `client.py`, `src/` modules, scoreboard `results/runs.csv` and per-run reports.
+- ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
+- ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
+- ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
+- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`dashboard.py`, run `python train.py` first); ⬜ explainability (Phase 5), packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
-- 🟡 `config.yaml` with every choice — exists, but missing `model.type`, `cv`, `tuning`, encoder/scaler/imputation.
-- 🟡 `requirements.txt` (or `pyproject`) with all pinned dependencies — exists, but missing `xgboost`/`catboost`/`shap`/`category_encoders`/etc.
-- ⬜ Decide the model-assessment strategy up front: train/validation/test split + cross-validation, **respecting the temporal order** (test rows are later purchases — do not shuffle blindly).
+- ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
+- 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; also `matplotlib`, `streamlit`, `pytest`; still missing `shap` (Phase 5).
+- ✅ Model-assessment strategy — temporal with a 98-day gap (`src/splits.py`, `cv.gap_days`): rows sorted by `purchase_date`, latest 20% held out, expanding-window CV; folds and holdout never train on the 98 days before their validation period; same folds for tuning and out-of-fold predictions.
 
 ## Phase 1 — Exploration & cleaning (3 points)
-- 🟡 EDA: distributions, missing values, duplicates, invalid values, outliers — first pass done in `eda.ipynb`.
-- ⬜ Fix data errors (impossible values, duplicates, inconsistencies).
-- ⬜ Document every cleaning decision with its rationale (graded: "meaningful insights, clear steps and rationale").
-- ⬜ Assess `random_noise` (signal or noise?) — currently dropped in `config.yaml` without analysis.
+- ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `notebooks/miguel_eda.ipynb`.
+- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives); drops `random_noise`, `Total Liquido`, `Total a Pagar` (`commercial_zone` and `payment_type` are kept, unseen levels → `"other"`); categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
+- ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
+- ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, on).
+- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2.
+- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
-- ⬜ Leak-safe preprocessing inside the pipeline (imputation, encoding, scaling, outlier handling).
-- ⬜ Feature engineering (features computable at purchase time — see rules below).
-- ⬜ Feature selection with an explicit strategy (filter / wrapper / embedded / combined).
-- ⬜ ≥ 5 algorithms compared under the same assessment strategy.
-- ⬜ Hyperparameter tuning.
-- ⬜ Choose and justify the evaluation metric (the positive class is likely imbalanced — think F1 / PR-AUC / ROC-AUC, not just accuracy).
+- ✅ Leak-safe preprocessing inside the pipeline (`src/model.py`): median/most-frequent impute, winsorize (1–99%), `RobustScaler`, `TargetEncoder`.
+- ✅ Feature engineering — 13 row-wise features in `config.yaml` (`src/features.py`).
+- ✅ Feature selection — `VoteSelector` (RF + GradientBoosting + L1-LR vote) inside the pipeline.
+- ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
+- ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
+- ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric) ; scores of every run are in `results/runs.csv` and the README (final model: logistic regression).
+- ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
-- ⬜ Explore the target (only customers who actually returned have spend > 0).
-- ⬜ ≥ 4 algorithms.
-- ⬜ Own preprocessing + feature engineering + feature selection + tuning for regression.
-- ⬜ Coherence with classification (regression only predicts spend for rows the classifier says will return).
-- ⬜ Evaluate on the test set with RMSE, MAE and R² (on customers who actually returned).
+- ✅ Explore the target — only returners have spend; 3,425 training rows; right-skewed (skew 3.04) → `log1p` target.
+- ✅ ≥ 4 algorithms — LinearRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM regressors.
+- ✅ Own preprocessing + feature engineering + feature selection + tuning — continuous target-encoding, regression `VoteSelector` (RF + GBM + Lasso), Optuna.
+- ✅ Coherence with classification — trains only on returners and is applied only to the purchases the classifier predicts will return (`src/predict.py`); the others get 0.
+- ✅ Evaluate on the test set — RMSE/MAE/R² in EUR (custom scorers). Scores: see the README and the run reports in `results/` (final model: linear regression).
 
 ## Phase 4 — Deployment — 2 points
-- ⬜ One pipeline per task that runs entirely from the terminal, without editing code:
+- ✅ One pipeline per task that runs entirely from the terminal, without editing code (`train.py`, `predict.py`):
   - **Train**: raw data → saved model (predicting never retrains).
   - **Batch predict** `test.csv`: write the Kaggle submission (`ID`, `repeat_purchase_90d`) **and** the spend predictions (`ID`, `repeat_purchase_90d`, `spend_next_90d`) for the rows predicted to return.
-- ⬜ Client interface: for a new purchase, return the repeat-purchase probability + decision **and** the expected spend.
+- 🟡 Client interface (`client.py`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
 
 ## Phase 5 — Explainability + open-ended section — 3 points
 - ⬜ SHAP/LIME on both models: global **and** per-customer explanations.
