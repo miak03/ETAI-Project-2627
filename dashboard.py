@@ -398,7 +398,7 @@ if missing_customer_ids:
 # 6. Purchase-level KPIs
 # --------------------------------------------------
 
-st.header("Purchase-level performance")
+st.header("Purchase-level predictions")
 
 purchase_return_rate = (
     purchase_results["repeat_purchase_90d"].astype(bool).mean()
@@ -438,6 +438,11 @@ st.caption(
     "customer-level revenue."
 )
 
+st.caption(
+    "Segment cut-offs (purchase and customer level) are medians within the "
+    "uploaded file: they are relative, not fixed thresholds."
+)
+
 show_segmentation(
     purchase_results,
     "Purchase-level segmentation",
@@ -454,7 +459,7 @@ show_recommendations(
 # --------------------------------------------------
 
 st.divider()
-st.header("Customer-level performance")
+st.header("Customer-level predictions")
 
 if customer_results.empty:
     st.info("No identified customers are available.")
