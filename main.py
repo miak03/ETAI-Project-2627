@@ -1,11 +1,14 @@
-"""Train, tune and compare pipelines, evaluate the best on the test set, and write the
-Kaggle submission. Run with:
+"""Train, tune and compare the models, then save the best one for prediction (see predict.py).
 
-    python main.py --task classification   # repeat_purchase_90d (default)
-    python main.py --task regression       # spend_next_90d (returners only)
+    python main.py                          # train if needed, then predict (deploy)
+    python main.py --task classification    # train only the classifier (experiments)
+    python main.py --task regression        # train only the regressor (experiments)
+
+The default run trains the classifier and regressor when the saved models are missing, then
+calls `predict.py` to score the batch data. `python predict.py` alone only predicts and errors
+if the models are not saved yet.
 """
 import argparse
-import re
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +39,8 @@ from src.results import save_comparison, save_model
 from src.signal import detect_noise
 from src.splits import date_gap_holdout, date_gap_splits
 from src.tuning import tune_pipeline
+
+from src.predict import models_ready, predict
 
 warnings.filterwarnings("ignore", category=ConvergenceWarning)
 
@@ -98,6 +103,13 @@ def _split_and_cv(config: dict, dates: pd.Series):
 
 
 def run_classification(config: dict, data: pd.DataFrame, clean_stats: dict):
+    """Train, tune and compare the classifiers, then save the best one with its threshold.
+
+    For every model in `config["models"]`: build the pipeline, tune it (Optuna) on the
+    date-gap folds, cross-validate it, and keep the one with the best CV selection metric. The
+    winner is refit on all training rows, saved to `models/best_model.joblib`, and its
+    F1-optimal probability threshold is written to `results/threshold.txt` for the deploy step.
+    """
     data_config = config["data"]
 
     report = []
@@ -237,32 +249,17 @@ def run_classification(config: dict, data: pd.DataFrame, clean_stats: dict):
     best_pipeline.fit(X, y)
     save_model(best_pipeline, model_dir / "best_model.joblib")
 
-    test = load_data(data_config["test_path"])
-    ids = test["ID"]
-    test = clean_data(test, data_config, drop_blank_rows=False)
-    test = join_table(test, data_config.get("join_path"), data_config.get("join_key"), data_config.get("join_features", []))
-    test = add_date_features(test, data_config.get("date_column"))
-    test = add_features(test, fe_config)
-    test_prob = best_pipeline.predict_proba(test)[:, 1]
-    test_pred = (test_prob >= best_threshold).astype(int)
-
-    submission = pd.DataFrame({"ID": ids, "repeat_purchase_90d": test_pred})
-    prefix = output.get("submission_prefix", "submission")
-    existing = [
-        int(m.group(1))
-        for f in results_dir.glob(f"{prefix}_Version*.csv")
-        if (m := re.search(r"_Version(\d+)", f.name))
-    ]
-    version = (max(existing) + 1) if existing else 1
-    submission_path = results_dir / f"{prefix}_Version{version:02d}.csv"
-    submission.to_csv(submission_path, index=False)
-    log(f"\nSaved submission ({len(submission)} rows) to {submission_path}")
-
     (results_dir / "threshold.txt").write_text(f"{best_threshold:.6f}")
     (results_dir / "test_report.txt").write_text("\n".join(report))
 
 
 def run_regression(config: dict, data: pd.DataFrame):
+    """Train, tune and compare the regressors on the returners only, then save the best.
+
+    `spend_next_90d` is only observed for customers who actually returned, so the regressor is
+    trained on `log1p(spend)` of those rows (see `regression.log_target`). The winner is refit
+    and saved to `models/best_regressor.joblib` for the deploy step.
+    """
     data_config = config["data"]
     reg_cfg = config["regression"]
 
@@ -388,20 +385,34 @@ def run_regression(config: dict, data: pd.DataFrame):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the classification or regression pipeline.")
+    parser = argparse.ArgumentParser(
+        description="Deploy the trained models on the batch data (train first if the models are missing)."
+    )
     parser.add_argument(
-        "--task", choices=["classification", "regression"], default="classification",
-        help="which pipeline to run (default: classification)",
+        "--task", choices=["classification", "regression"], default=None,
+        help="train only this task (default: deploy — predict, training first if needed)",
     )
     args = parser.parse_args()
 
     config = load_config()
-    data, clean_stats = prepare_data(config)
 
-    if args.task == "regression":
-        run_regression(config, data)
-    else:
+    # Explicit training of a single task (experiments); no prediction.
+    if args.task:
+        data, clean_stats = prepare_data(config)
+        if args.task == "regression":
+            run_regression(config, data)
+        else:
+            run_classification(config, data, clean_stats)
+        return
+
+    # Default: deploy. Train both models first if they are not on disk yet.
+    if not models_ready(config):
+        print("No trained models found — running the training pipeline first.")
+        data, clean_stats = prepare_data(config)
         run_classification(config, data, clean_stats)
+        run_regression(config, data)
+
+    predict(config)
 
 
 if __name__ == "__main__":
