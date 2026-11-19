@@ -26,7 +26,11 @@ def date_gap_splits(dates, n_splits: int, gap_days: int):
 
 
 def date_gap_holdout(dates, test_size: float, gap_days: int):
-    """Latest `test_size` share of rows (by date) is the test set; train stops gap_days before it."""
+    """Hold out the latest `test_size` rows (by date); training stops `gap_days` before them.
+
+    The gap mirrors the 98 days between the training data and the Kaggle test (and the 90-day
+    label horizon), so no training row's label window overlaps the held-out rows — leak-safe.
+    """
     dates = pd.Series(pd.to_datetime(dates)).reset_index(drop=True)
     cut = dates.sort_values().iloc[int(len(dates) * (1 - test_size))]
     return _train_before(dates, cut, gap_days), np.where(dates >= cut)[0]

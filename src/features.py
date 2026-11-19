@@ -4,7 +4,12 @@ import pandas as pd
 
 
 def add_features(df: pd.DataFrame, feature_config: list) -> pd.DataFrame:
-    """Add engineered features defined in the config and return a new DataFrame."""
+    """Add the engineered features described in `feature_config`.
+
+    Every feature is computed row-by-row from the current row alone (`ratio`, `product`,
+    `indicator`, `missing`), so it is leak-safe: nothing is fitted and the target is never
+    read, which means the exact same transform runs on the batch (test) rows.
+    """
     df = df.copy()
     for spec in feature_config:
         kind, name = spec["type"], spec["name"]
@@ -22,7 +27,11 @@ def add_features(df: pd.DataFrame, feature_config: list) -> pd.DataFrame:
 
 
 def add_date_features(df: pd.DataFrame, date_column: str) -> pd.DataFrame:
-    """Add day-of-week and month from the date column (called before it is dropped)."""
+    """Add day-of-week and month from `date_column`, called before the raw date is dropped.
+
+    These are cheap calendar features a purchase-time model is allowed to use (they don't look
+    into the future).
+    """
     if not date_column or date_column not in df.columns:
         return df
     df = df.copy()

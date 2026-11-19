@@ -5,7 +5,18 @@ from sklearn.model_selection import cross_val_score
 
 
 def tune_pipeline(pipeline, X, y, cv, scoring: str, search_space: dict, n_trials: int, random_state: int):
-    """TPE search over a param spec; returns (best_pipeline, study)."""
+    """Search `search_space` with Optuna's TPE sampler; returns (best_pipeline, study).
+
+    The nested `objective` is the callback Optuna calls once per trial. It is a closure — it
+    captures `pipeline`, `X`, `y`, `cv` and `search_space` from the outer function — so each
+    trial only has to turn its `trial` object into a score: draw one value per entry of
+    `search_space` (`type`: int / float / categorical; keys are Pipeline parameter names such
+    as `model__max_depth`), set them on a fresh `clone` of `pipeline` (trials never share
+    fitted state), and return the mean CV score over `cv` with `scoring`.
+
+    Returns an unfitted copy of `pipeline` carrying the best trial's hyperparameters, and the
+    study (which holds every trial's mean score).
+    """
     optuna.logging.set_verbosity(optuna.logging.WARNING)
 
     def objective(trial):

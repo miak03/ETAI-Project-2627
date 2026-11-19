@@ -36,11 +36,12 @@ EUR_SCORERS = {
 
 
 def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, regression: bool = False):
-    """Return per-fold test scores and out-of-fold predictions.
+    """Score `pipeline` on every fold of `cv` and return per-fold scores plus out-of-fold values.
 
-    `scorers` is a {name: scorer-or-string} mapping. For classification
-    (`regression=False`) the out-of-fold values are positive-class probabilities; for
-    regression they are the raw predictions.
+    Each row's out-of-fold value comes from the fold model that did NOT train on it, so the
+    aggregate is an honest, threshold-free view of the model across the whole training set.
+    For classification (`regression=False`) these are positive-class probabilities; for
+    regression they are the raw (log-scale) predictions.
     """
     scores = cross_validate(
         pipeline, X, y, cv=cv, scoring=scorers,

@@ -10,7 +10,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
-- ✅ Regression (Phase 3); ⬜ deployment (Phase 4), explainability (Phase 5), packaging (Phase 6).
+- ✅ Regression (Phase 3); 🟡 deployment (Phase 4 — batch predict done, client interface pending), ⬜ explainability (Phase 5), packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
@@ -31,19 +31,19 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
 - ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
 - ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric); best model XGBoost (test ROC-AUC 0.79).
-- ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
+- ✅ Kaggle submission — the deploy step (`src/predict.py`, called by `main.py`) writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
 - ✅ Explore the target — only returners have spend; 3,425 training rows; right-skewed (skew 3.04) → `log1p` target.
 - ✅ ≥ 4 algorithms — LinearRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM regressors.
 - ✅ Own preprocessing + feature engineering + feature selection + tuning — continuous target-encoding, regression `VoteSelector` (RF + GBM + Lasso), Optuna.
-- 🟡 Coherence with classification — trains only on returners; the batch predict that applies it to classifier-predicted returners is Phase 4.
+- ✅ Coherence with classification — trains only on returners; the batch predict applies it to the classifier-predicted returners (`src/predict.py`).
 - ✅ Evaluate on the test set — RMSE/MAE/R² in EUR (custom scorers). Best: HistGradientBoosting (test RMSE 2,728 €, MAE 1,264 €, R² 0.31).
 
 ## Phase 4 — Deployment — 2 points
-- ⬜ One pipeline per task that runs entirely from the terminal, without editing code:
-  - **Train**: raw data → saved model (predicting never retrains).
-  - **Batch predict** `test.csv`: write the Kaggle submission (`ID`, `repeat_purchase_90d`) **and** the spend predictions (`ID`, `repeat_purchase_90d`, `spend_next_90d`) for the rows predicted to return.
+- ✅ One pipeline per task that runs entirely from the terminal, without editing code:
+  - **Train**: raw data → saved model (`python main.py --task classification|regression`; predicting never retrains).
+  - **Batch predict** `test.csv`: `python main.py` checks the saved models and, if present, only predicts (`src/predict.py`) — writing the Kaggle submission (`ID`, `repeat_purchase_90d`) **and** the spend predictions (`ID`, `repeat_purchase_90d`, `spend_next_90d`) for the rows predicted to return; if the models are missing, it trains first.
 - ⬜ Client interface: for a new purchase, return the repeat-purchase probability + decision **and** the expected spend.
 
 ## Phase 5 — Explainability + open-ended section — 3 points

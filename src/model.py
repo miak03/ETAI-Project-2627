@@ -147,7 +147,11 @@ class VoteSelector(BaseEstimator, TransformerMixin):
 
 
 def build_model(model_config: dict):
-    """Instantiate a classifier or regressor from its class name and params."""
+    """Instantiate the estimator named by `model_config["class"]` with its `params`.
+
+    The name→class mapping keeps the config readable ("LogisticRegression", ...); XGBoost and
+    LightGBM are imported lazily only when they are actually used.
+    """
     name = model_config["class"]
     params = model_config.get("params", {})
     if name == "XGBClassifier":
@@ -175,9 +179,12 @@ def build_model(model_config: dict):
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary") -> Pipeline:
-    """Full pipeline: preprocess -> (optional) feature selection -> model.
+    """Build the estimator that gets tuned and cross-validated: preprocess -> (optional) select -> model.
 
-    `target_type` is "binary" (classification) or "continuous" (regression).
+    Wrapping every learned step in one `Pipeline` means each fold re-fits preprocessing,
+    feature selection and the model together, so nothing is ever fit on validation/test rows.
+    `target_type` is "binary" (classification) or "continuous" (regression): it picks the
+    TargetEncoder mode and the feature-selector voters.
     """
     regression = target_type == "continuous"
     steps = [

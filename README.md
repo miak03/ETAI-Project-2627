@@ -33,17 +33,38 @@ Data lives in `data/Project_data/`.
 
 ## Run the pipeline
 
-Install the packages in `requirements.txt`, then run either task:
+Install the packages in `requirements.txt`, then:
 
 ```bash
-python main.py --task classification   # repeat_purchase_90d (default)
+python main.py                          # deploy (see below)
+python main.py --task classification    # train only the classifier (experiments)
+python main.py --task regression        # train only the regressor (experiments)
+```
+
+### Deploy (`python main.py`)
+
+The default run is the deploy flow:
+
+1. Check the batch data (`data/Project_data/test.csv`) and the saved models (`models/best_model.joblib`, `models/best_regressor.joblib`, `results/threshold.txt`).
+2. If all of them are present → load the models and predict.
+3. If the models are missing → run the full training pipeline (classification + regression), save them, then predict.
+
+Prediction writes:
+
+- `results/deploy_results.csv` — `ID`, `repeat_purchase_90d` (who returns / who doesn't) and `spend_next_90d` (expected spend for the returners, 0 for the others).
+- `results/ATI_Group_17_VersionNN.csv` — the versioned Kaggle submission (`ID`, `repeat_purchase_90d`).
+
+### Train a single task (experiments)
+
+```bash
+python main.py --task classification   # repeat_purchase_90d
 python main.py --task regression       # spend_next_90d (returners only)
 ```
 
-Each task runs end-to-end: load → clean → join customer features → feature engineering → tune every model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data. Results go to `results/` and the best model to `models/`.
+Each task runs end-to-end: load → clean → join customer features → feature engineering → tune every model → cross-validate → compare → evaluate the best on the held-out test set → refit on all data → save the model.
 
-- **Classification** (`repeat_purchase_90d`, ROC-AUC): writes the versioned Kaggle submission `results/ATI_Group_17_VersionNN.csv`, the full report to `results/test_report.txt`, and `models/best_model.joblib`.
-- **Regression** (`spend_next_90d`, RMSE/MAE/R² in EUR): trains only on customers who actually returned, on `log1p(spend)`; writes `results/regression_report.txt` and `models/best_regressor.joblib`.
+- **Classification** (`repeat_purchase_90d`, ROC-AUC): saves `models/best_model.joblib`, its F1-optimal threshold to `results/threshold.txt`, and the full report to `results/test_report.txt`.
+- **Regression** (`spend_next_90d`, RMSE/MAE/R² in EUR): trains only on customers who actually returned, on `log1p(spend)`; saves `models/best_regressor.joblib` and writes `results/regression_report.txt`.
 
 ## Assessment strategy
 

@@ -5,10 +5,12 @@ from sklearn.model_selection import train_test_split
 
 
 def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True) -> pd.DataFrame:
-    """Fix the data errors found during EDA (rationale in eda.ipynb).
+    """Apply the data fixes found during EDA, configured in `config.yaml`.
 
-    drop_blank_rows=True means training data: row-dropping steps (duplicates, blank rows) only
-    apply there, so no Kaggle test row is ever removed.
+    Row-*preserving* repairs (recompute corrupted ratios, null out-of-range values, null
+    impossible negatives) run on every row, so they apply identically to training and batch
+    data. Row-*dropping* steps (exact duplicates, all-null rows) only run when
+    `drop_blank_rows=True`, i.e. on training data — every batch row must keep its prediction.
     """
     df = df.copy()
 
@@ -53,7 +55,11 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
 
 
 def split_features_target(df: pd.DataFrame, data_config: dict):
-    """Separate the target column from the input features."""
+    """Separate the target from the features, dropping the configured non-feature columns.
+
+    Returns (X, y): `y` is the `target` column; `X` keeps every column except the target and
+    `drop_columns` (IDs, the other target, the decoy noise column, the raw date...).
+    """
     target = data_config["target"]
     drop_columns = data_config.get("drop_columns", [])
 
