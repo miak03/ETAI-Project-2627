@@ -46,6 +46,8 @@ def main():
     regression = args.task == "regression"
     model = args.model or (config["regression"]["model"] if regression else config["model"])
 
+    if model == "auto":
+        raise SystemExit("The configured model is 'auto' (chosen by train.py). Pass --model <name> to assess one model.")
     print(f"Task: {args.task}   |   model: {model}")
     ctx = setup_regression(config) if regression else setup_classification(config)
     print(f"Data: {len(ctx['X_train'])} training rows   |   {len(ctx['X_holdout'])} hold-out rows (latest period)")
