@@ -216,8 +216,10 @@ models:
 # How train.py picks the final model when model / regression.model is "auto". Every model is tuned and
 # cross-validated on the same date-gap folds; the selection metric is cv.selection_metric / regression.selection_metric.
 selection:
-  rule: "one_std"        # "best" = highest CV score; "one_std" = simplest model within one std of the best
-                         # (one-standard-error rule); default one_std
+  rule: "one_se"         # "best" = highest CV score; "one_se" = simplest model within one standard error of the
+                         # best (cut-off = best mean - std / sqrt(n_folds); Hastie, Tibshirani & Friedman, The
+                         # Elements of Statistical Learning, 2009, sec. 7.10); "one_std" = cut-off best mean - std
+                         # (looser); default one_se
   complexity_order:      # simplest first
     classification: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
     regression: ["linear_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
