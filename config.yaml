@@ -178,7 +178,7 @@ evaluation:
 
 # The classifier main.py and train.py use (one of `models` below); compare_models.py assesses all of them.
 # Override for one run with: python main.py --model <name>
-model: "xgboost"
+model: "logistic_regression"
 
 models:
   - name: "logistic_regression"
@@ -280,7 +280,7 @@ regression:
   target: "spend_next_90d"
   # The regressor main.py and train.py use (one of `models` below). The no-model floor (always the median
   # training spend, same folds) is reported with every run.
-  model: "hist_gradient_boosting"
+  model: "linear_regression"
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
   # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
   smearing: false
