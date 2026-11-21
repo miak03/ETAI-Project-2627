@@ -1,12 +1,18 @@
 
 """Commercial Intelligence Dashboard.
-Run with: streamlit run dashboard.py
+Run with: python main.py dashboard   (or: streamlit run app/dashboard.py)
 """
+
+import os
+import sys
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from main import load_config
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so `src` imports
+
+from src.config import load_config
 from src.predict import load_models, predict_purchases
 
 
@@ -196,7 +202,7 @@ if uploaded is None:
 
 try:
     purchase = pd.read_csv(uploaded)
-    config = load_config()
+    config = load_config(os.environ.get("ETAI_CONFIG", "config.yaml"))
     reference = pd.read_csv("data/Project_data/test.csv")
 
 except Exception as e:
