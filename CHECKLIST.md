@@ -6,11 +6,11 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold in the practical-class structure: `main.py` (one model) + `compare_models.py` + `train.py` / `predict.py` / `client.py`, `src/` modules, scoreboard `results/runs.csv` and per-run reports.
+- ✅ Repo scaffold in the practical-class structure: a single entry point `main.py` (no command = the whole pipeline; commands `train`, `predict`, `client`, `compare`, `assess`, `dashboard`), logic in `src/commands/` and `src/`, dashboard in `app/`, scoreboard `results/runs.csv` and per-run reports.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
-- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`dashboard.py`, run `python train.py` first); ⬜ explainability (Phase 5), packaging (Phase 6).
+- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`app/dashboard.py`, `python main.py dashboard`; run `python main.py` first); ⬜ explainability (Phase 5), packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
@@ -33,7 +33,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
 - ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
 - ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric) ; scores of every run are in `results/runs.csv` and the README (final model: logistic regression).
-- ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
+- ✅ Kaggle submission — `python main.py predict` writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
 - ✅ Explore the target — only returners have spend; 3,425 training rows; right-skewed (skew 3.04) → `log1p` target.
@@ -43,10 +43,11 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Evaluate on the test set — RMSE/MAE/R² in EUR (custom scorers). Scores: see the README and the run reports in `results/` (final model: linear regression).
 
 ## Phase 4 — Deployment — 2 points
-- ✅ One pipeline per task that runs entirely from the terminal, without editing code (`train.py`, `predict.py`):
+- ✅ One pipeline per task that runs entirely from the terminal, without editing code (`python main.py` runs everything; `train`, `predict` as separate commands):
+  - **One command**: `python main.py` trains only if the saved models are missing or were trained with a different config (config hash stored in the model), then predicts; `--retrain` forces the training.
   - **Train**: raw data → saved model (predicting never retrains).
   - **Batch predict** `test.csv`: write the Kaggle submission (`ID`, `repeat_purchase_90d`) **and** the spend predictions (`ID`, `repeat_purchase_90d`, `spend_next_90d`) for the rows predicted to return.
-- 🟡 Client interface (`client.py`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
+- 🟡 Client interface (`python main.py client`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
 
 ## Phase 5 — Explainability + open-ended section — 3 points
 - ⬜ SHAP/LIME on both models: global **and** per-customer explanations.

@@ -176,9 +176,9 @@ evaluation:
   # Also report the scores weighted by 1 / (rows of the customer) and without the N biggest customers.
   top_customers: 10
 
-# The classifier train.py deploys: "auto" = train.py assesses every model below and picks one with `selection`;
-# a model name pins that model. main.py needs a name (--model or here); compare_models.py assesses all of them.
-# Override for one run with: python main.py --model <name>
+# The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
+# a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
+# Assess one model with: python main.py assess --model <name>
 model: "auto"
 
 models:
@@ -213,7 +213,7 @@ models:
       n_jobs: -1
       verbosity: -1
 
-# How train.py picks the final model when model / regression.model is "auto". Every model is tuned and
+# How `train` picks the final model when model / regression.model is "auto". Every model is tuned and
 # cross-validated on the same date-gap folds; the selection metric is cv.selection_metric / regression.selection_metric.
 selection:
   rule: "one_se"         # "best" = highest CV score; "one_se" = simplest model within one standard error of the
@@ -271,18 +271,18 @@ tuning:
 nested_cv:
   enabled: false
   n_trials: 15   # the full run used 15 (30 would not fit the time budget: ~34 min for the classification at 15)
-  # Runs for every classifier main.py / compare_models.py assesses (choose them with --model / --models).
+  # Runs for every classifier `assess` / `compare` assesses (choose them with --model / --models).
   # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
   min_inner_train_rows: 300
 
 output:
   results_dir: "results"
-  # One row per assessed model (main.py / compare_models.py / train.py), appended run after run.
+  # One row per assessed model (assess / compare / train), appended run after run.
   scoreboard: "results/runs.csv"
-  # train.py saves the deployed models here; predict.py and client.py only load them (never retrain).
+  # `train` saves the deployed models here; `predict` and `client` only load them (never retrain).
   classifier_path: "models/classifier.joblib"
   regressor_path: "models/regressor.joblib"
-  # predict.py: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
+  # `predict`: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
   spend_predictions: "results/spend_predictions.csv"
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
@@ -290,7 +290,7 @@ output:
 # Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
 regression:
   target: "spend_next_90d"
-  # The regressor train.py deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
+  # The regressor `train` deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
   # training spend, same folds) is reported with every run.
   model: "auto"
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
