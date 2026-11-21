@@ -58,16 +58,15 @@ and the run `python main.py --retrain` reproduced the weighted table exactly (sa
 - **Weighting vs no weighting, CV only.** CV ROC-AUC is the same (differences <= 0.003, mixed sign). CV F1 is
   higher with weighting for 4 of 5 models (xgboost +0.005, lightgbm +0.004, random forest +0.002, hist. gradient
   boosting +0.001; logistic regression -0.002) and so is the best single CV F1 (weighted xgboost 0.7562 vs
-  unweighted hist. gradient boosting 0.7520). On the last 2 folds weighting also gives the higher F1 for 4 of 5
-  models. All of these gaps are far inside one std, so the evidence is weak but consistently on one side.
+  unweighted hist. gradient boosting 0.7520). On the last 2 folds weighting gives the higher F1 for 3 of 5 models
+  (xgboost, lightgbm, hist. gradient boosting). All of these gaps are far inside one std, so the evidence is weak but consistently on one side.
 
 ## Recommendation: `customer_weighting: true`
 
 Keep it on. On CV (the only thing used for the decision) it is neutral on ROC-AUC and equal or better on F1 for
 4 of 5 models and for the best model; it also makes every customer count equally, which is what the
 customer-weighted scores in the run reports measure (earlier result: customer-weighted ROC-AUC 0.663 -> 0.704 for
-the best model). The hold-out is mixed (it favours weighting for xgboost, hist. gradient boosting and logistic
-regression, and no weighting for random forest and lightgbm) and was not used.
+the best model). The hold-out is mixed (it favours weighting for 4 of 5 models, all but lightgbm) and was not used.
 
 `config.yaml` already has `training.customer_weighting: true`, so no value changed.
 
