@@ -9,6 +9,7 @@ The single entry point of the project.
     python main.py client --id <ID> | --file <csv> | --json '<json>'
     python main.py compare [--task ...] [--models ...]
     python main.py assess --model <name> [--task ...]
+    python main.py explain
     python main.py experiment
     python main.py dashboard
 
@@ -20,8 +21,11 @@ tasks are trained first (including the automatic model choice). Then the Kaggle 
 spend predictions are written.
 """
 import argparse
+import os
 
-from src.commands import assess, client, compare, dashboard, experiment, predict, train
+os.environ.setdefault("TQDM_DISABLE", "1")     # no progress bars from shap; set before tqdm is imported
+
+from src.commands import assess, client, compare, dashboard, experiment, explain, predict, train
 from src.config import load_config
 
 COMMANDS = {
@@ -30,6 +34,7 @@ COMMANDS = {
     "client": (client, "score one purchase (--id, --file or --json) with the saved models"),
     "compare": (compare, "assess several models on the same folds and compare them"),
     "assess": (assess, "assess ONE model and add it to the scoreboard"),
+    "explain": (explain, "SHAP explanations of the saved models (plots and summary in reports/explain/)"),
     "experiment": (experiment, "reproduce the classification-choice tables (weighting on/off, all classifiers)"),
     "dashboard": (dashboard, "start the Streamlit dashboard"),
 }

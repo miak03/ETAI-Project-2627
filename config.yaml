@@ -358,3 +358,71 @@ regression:
         model__min_child_samples: {type: int, low: 5, high: 200, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
+
+# `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
+explain:
+  background_size: 200      # random training rows SHAP averages over (the "typical customer" reference)
+  n_top: 15                # features shown in the bar / beeswarm plots
+  seed: 42                 # background sample, permutation importance, LIME
+  permutation_repeats: 10  # shuffles per feature for the permutation-importance cross-check
+  lime_samples: 3000       # perturbed rows per LIME explanation (cross-check only)
+  # Correlated features are summed into groups for the grouped view (each engineered feature goes to the
+  # group of its inputs). The correlation evidence is printed in the explain report. A feature in no group
+  # is shown as "other".
+  groups:
+    recent_activity:       # rolling windows (30/90/180/365 days) overlap, so they are strongly correlated
+      - purchase_count_30d
+      - purchase_count_90d
+      - purchase_count_180d
+      - purchase_count_365d
+      - spend_30d
+      - spend_90d
+      - spend_180d
+      - spend_365d
+      - avg_recent_order_value   # spend_90d / purchase_count_90d
+      - spend_momentum           # spend_30d / spend_90d
+      - recent_activity_ratio    # purchase_count_30d / purchase_count_90d
+    purchase_history:      # everything accumulated before this purchase
+      - prior_purchase_count
+      - prior_total_spend
+      - prior_mean_purchase_value
+      - prior_std_purchase_value
+      - prior_min_purchase_value
+      - prior_max_purchase_value
+      - new_customer             # prior_purchase_count == 0
+    timing:                # when and how regularly the customer buys
+      - days_since_previous_purchase
+      - customer_tenure_days
+      - prior_mean_gap_days
+      - prior_std_gap_days
+      - gap_regularity           # prior_std_gap_days / prior_mean_gap_days
+      - recency_ratio            # days_since_previous_purchase / customer_tenure_days
+      - purchase_frequency       # prior_purchase_count / customer_tenure_days
+      - purchase_dayofweek
+      - purchase_month
+    this_purchase:         # the basket of the purchase being scored
+      - Total Bruto
+      - Total Imp_
+      - Total Portes
+      - Total Desc_ Global
+      - Total Desc_ Linha
+      - Custo
+      - N_ Detalhes
+      - invoice_count_current_purchase
+      - discount_rate
+      - tax_rate
+      - shipping_rate
+      - cost_ratio
+      - avg_item_value
+      - discount_impact
+    customer_table:        # columns joined from clientes.csv
+      - customer_since_year
+      - commercial_region
+      - island
+    purchase_context:      # categorical context of the purchase
+      - payment_type
+      - salesperson
+      - commercial_zone
+      - transport_method
+      - warehouse
+      - document_series

@@ -8,3 +8,5 @@ lightgbm>=4.0
 pytest>=8.0
 matplotlib>=3.8
 streamlit>=1.30
+shap>=0.46
+lime>=0.2
