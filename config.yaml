@@ -45,9 +45,13 @@ data:
     - "spend_365d"
   # Dropped after feature engineering (the engineered ratios still use them):
   # Total Liquido = Bruto - both discounts, and Total a Pagar = Liquido + Imp_, exactly.
+  # discount_impact = discount_rate x Total Bruto = Total Desc_ Global + Total Desc_ Linha exactly. Global is
+  # non-zero in only 110 of 6469 rows, so it equals the raw Total Desc_ Linha elsewhere (Spearman 0.996); the raw
+  # columns already carry everything it adds, and no other engineered feature uses it, so the engineered copy goes.
   drop_after_features:
     - "Total Liquido"
     - "Total a Pagar"
+    - "discount_impact"
   # Optional extra table, joined on join_key (numeric vs categorical auto-detected).
   join_path: "data/Project_data/clientes.csv"
   join_key: "customer_id"
@@ -414,7 +418,6 @@ explain:
       - shipping_rate
       - cost_ratio
       - avg_item_value
-      - discount_impact
     customer_table:        # columns joined from clientes.csv
       - customer_since_year
       - commercial_region
