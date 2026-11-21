@@ -15,6 +15,7 @@ import json
 import pandas as pd
 
 from src.data import load_data
+from src.explain import LOG_SPEND, PROBABILITY, build_explainers, reason_text, reasons, scoring_X, to_probability
 from src.predict import load_models, predict_purchases
 
 
@@ -43,7 +44,11 @@ def run(args, config: dict) -> None:
     pred = predict_purchases(purchases, config, classifier, regressor)
 
     target, spend = config["data"]["target"], config["regression"]["target"]
-    for (_, row), (_, raw) in zip(pred.iterrows(), purchases.iterrows()):
+    clf_explainer, reg_explainer = build_explainers(config, classifier, regressor)
+    X = scoring_X(purchases, config)
+    clf_ex = clf_explainer.explain(X)
+    reg_ex = reg_explainer.explain(X) if pred[target].any() else None
+    for i, ((_, row), (_, raw)) in enumerate(zip(pred.iterrows(), purchases.iterrows())):
         history = raw.get("prior_purchase_count")
         kind = "new customer" if pd.isna(history) or history == 0 else f"returning customer, {int(history)} earlier purchases"
         purchase_id, customer = raw.get(config["data"]["id_column"]), raw.get("customer_id")
@@ -55,4 +60,13 @@ def run(args, config: dict) -> None:
             print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR")
         else:
             print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
+
+        average = float(to_probability(clf_ex.base[i], clf_ex.scale))
+        print(f"  why the decision (SHAP, {clf_ex.scale} scale; the average purchase scores {average:.1%}):")
+        for n, r in enumerate(reasons(clf_ex, i, 3), start=1):
+            print(f"    {n}. {reason_text(r, clf_ex.scale, 'classification')}")
+        if row[target]:
+            print(f"  why this spend (SHAP on the {reg_ex.scale} scale; x1.00 = no effect on the spend):")
+            for n, r in enumerate(reasons(reg_ex, i, 3), start=1):
+                print(f"    {n}. {reason_text(r, reg_ex.scale, 'regression')}")
 

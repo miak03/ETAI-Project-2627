@@ -169,12 +169,9 @@ def build_explainers(config: dict, classifier: dict, regressor: dict) -> tuple:
 
 
 def scoring_X(raw: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """Model-ready columns for new purchases (same steps as predict_purchases)."""
-    from src.data import load_scoring_data
-    data_config = config["data"]
-    rows = load_scoring_data(raw, config)
-    drop = [data_config["target"], config["regression"]["target"], *data_config.get("drop_columns", [])]
-    return build_X(rows, config, drop, keep_customer=True)
+    """Model-ready columns for new purchases (the same steps as the predictions)."""
+    from src.predict import model_inputs
+    return model_inputs(raw, config)[1]
 
 
 # --------------------------------------------------------------------------------------------------
