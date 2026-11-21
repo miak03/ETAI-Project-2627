@@ -177,7 +177,14 @@ Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials
 
 ## Evaluation metric
 
-Models are compared and tuned on **ROC-AUC**: it measures ranking quality across every decision threshold, so it does not depend on an arbitrary cut-off, and it is stable with the mild class imbalance (~56% positives). The Kaggle submission, however, is scored on **F1**, so the final decision threshold is not 0.5: it is chosen to maximise F1 on the out-of-fold predictions (`threshold` in `config.yaml`). In short: ROC-AUC picks and tunes the model, F1 sets the threshold that turns its probabilities into the submitted 0/1 labels.
+The pipeline works in two stages, with a different metric in each:
+
+1. **Tuning (Optuna) on ROC-AUC** (`cv.selection_metric`). ROC-AUC is threshold-free, has low variance and measures ranking quality, so it is a stable target to search hyperparameters on; F1 jumps with the cut-off and with a handful of rows, which makes it a noisy objective for 30 trials.
+2. **Model choice and threshold on F1**, the Kaggle metric (`selection.metric: "f1"`, default). Each tuned model gets its F1-optimal threshold from the out-of-fold predictions (`threshold` in `config.yaml`), and is scored by its CV F1 at that threshold. The `one_se` rule then picks the simplest model within one standard error of the best CV F1 (the std of the fold F1 scores). `selection.metric: "roc_auc"` restores the choice by ROC-AUC. The selection table in the run report shows CV ROC-AUC and CV F1 (mean ± std) of every model.
+
+Why two stages: the F1-optimal decision rule for a classifier is a threshold on the predicted probability (Lipton, Elkan & Naryanaswamy, 2014, *Optimal Thresholding of Classifiers to Maximize F1 Measure*, ECML PKDD), so the work splits into learning a good score (ranking quality, best measured by ROC-AUC) and then choosing the cut-off that maximises F1. The final choice between models still uses F1, because it is the score that is submitted and a model with the best ranking is not always the one with the best F1 at its own threshold.
+
+**F1 floor.** About 56% of the purchases return, so always predicting "will return" already scores F1 0.710 in cross-validation (0.753 on the hold-out), and the ROC-AUC of that no-model baseline is 0.5. An F1 only means something relative to this floor: the models gain about 0.04 F1 over it in CV. The floor is reported with every run.
 
 Average precision, F1, balanced accuracy and accuracy are reported alongside for completeness.
 
@@ -193,7 +200,7 @@ Everything is driven by `config.yaml`. The sections:
 | `preprocessing` | imputation strategies, winsorize percentiles (1–99%) |
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
-| `cv` | temporal folds, classification metrics, selection metric (`roc_auc`) |
+| `cv` | temporal folds, classification metrics, tuning metric (`selection_metric`: `roc_auc`) |
 | `model` / `models` | the classifier `train` deploys (`auto` or a name), and the list of classifiers (name, class, params) |
 | `selection` | the automatic choice: rule (`one_std` / `best`) and the complexity order |
 | `tuning` | Optuna trials, Pipeline cache, per-model search spaces |
@@ -203,7 +210,7 @@ Everything is driven by `config.yaml`. The sections:
 | `regression` | the regressor in use (`regression.model`), the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own preprocessing, feature selection + tuning |
 | `output` | results folder, scoreboard, saved model paths, spend predictions file, submission prefix |
 
-To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule is set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
+To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule (`one_se`, ...) and the classification choice metric (`metric`: `f1` or `roc_auc`) are set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` (the tuning metric) or `regression.metrics` / `regression.selection_metric`.
 
 ## What to do next
 
