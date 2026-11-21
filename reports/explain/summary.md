@@ -11,9 +11,9 @@ Features of a group are strongly correlated, so inside a group the credit is sha
 
 | group | features | mean |rho| inside | mean |rho| with other groups |
 |---|---|---|---|
-| recent_activity | 11 | 0.50 | nan |
-| purchase_history | 7 | nan | nan |
-| timing | 9 | 0.25 | nan |
+| recent_activity | 11 | 0.50 | 0.23 |
+| purchase_history | 7 | 0.51 | 0.25 |
+| timing | 9 | 0.25 | 0.22 |
 | this_purchase | 14 | 0.23 | 0.12 |
 
 Strongest pairs (|Spearman rho| >= 0.8), 30 in total, 24 inside one group:
@@ -284,25 +284,25 @@ Grouped (SHAP values of a group summed per purchase):
 Classifier: F1 at the saved threshold; regressor: RMSE in EUR. Importance = score lost when the column is shuffled (10 repeats). Permutation importance understates correlated features (the others stand in).
 
 
-**classification**: Spearman rank agreement between mean |SHAP| and permutation importance = **-0.25** (26 features).
+**classification**: Spearman rank agreement between mean |SHAP| and permutation importance = **-0.25** with the F1 importance and **0.39** with the ROC-AUC importance (threshold-free companion) (26 features).
 
-| feature | mean_abs_shap | perm_importance | perm_std | shap_rank | perm_rank | rank_gap |
-|---|---|---|---|---|---|---|
-| purchase_count_365d | 0.0338 | -0.0013 | 0.0026 | 1 | 13 | 12 |
-| spend_365d | 0.0306 | -0.0001 | 0.0046 | 2 | 5 | 3 |
-| purchase_frequency | 0.0287 | -0.0013 | 0.0035 | 3 | 14 | 11 |
-| prior_total_spend | 0.0261 | -0.0052 | 0.0021 | 4 | 24 | 20 |
-| prior_purchase_count | 0.0169 | -0.0017 | 0.0022 | 5 | 16 | 11 |
-| customer_since_year | 0.0144 | -0.0010 | 0.0023 | 6 | 12 | 6 |
-| prior_mean_gap_days | 0.0142 | -0.0043 | 0.0021 | 7 | 23 | 16 |
-| spend_90d | 0.0128 | -0.0027 | 0.0022 | 8 | 21 | 13 |
-| spend_180d | 0.0122 | -0.0072 | 0.0025 | 9 | 25 | 16 |
-| Total Desc_ Linha | 0.0117 | -0.0010 | 0.0027 | 10 | 11 | 1 |
-| discount_impact | 0.0105 | -0.0000 | 0.0026 | 11 | 4 | -7 |
-| cost_ratio | 0.0099 | 0.0048 | 0.0022 | 12 | 1 | -11 |
-| purchase_count_90d | 0.0094 | -0.0020 | 0.0014 | 13 | 18 | 5 |
-| avg_item_value | 0.0089 | -0.0072 | 0.0026 | 14 | 26 | 12 |
-| prior_max_purchase_value | 0.0076 | -0.0022 | 0.0021 | 15 | 19 | 4 |
+| feature | mean_abs_shap | perm_importance | perm_std | perm_auc | shap_rank | perm_rank | rank_gap | perm_auc_rank |
+|---|---|---|---|---|---|---|---|---|
+| purchase_count_365d | 0.0338 | -0.0013 | 0.0026 | 0.0147 | 1 | 13 | 12 | 1 |
+| spend_365d | 0.0306 | -0.0001 | 0.0046 | 0.0084 | 2 | 5 | 3 | 3 |
+| purchase_frequency | 0.0287 | -0.0013 | 0.0035 | 0.0126 | 3 | 14 | 11 | 2 |
+| prior_total_spend | 0.0261 | -0.0052 | 0.0021 | 0.0008 | 4 | 24 | 20 | 15 |
+| prior_purchase_count | 0.0169 | -0.0017 | 0.0022 | -0.0003 | 5 | 16 | 11 | 24 |
+| customer_since_year | 0.0144 | -0.0010 | 0.0023 | 0.0004 | 6 | 12 | 6 | 17 |
+| prior_mean_gap_days | 0.0142 | -0.0043 | 0.0021 | 0.0021 | 7 | 23 | 16 | 8 |
+| spend_90d | 0.0128 | -0.0027 | 0.0022 | 0.0018 | 8 | 21 | 13 | 10 |
+| spend_180d | 0.0122 | -0.0072 | 0.0025 | -0.0020 | 9 | 25 | 16 | 26 |
+| Total Desc_ Linha | 0.0117 | -0.0010 | 0.0027 | 0.0018 | 10 | 11 | 1 | 11 |
+| discount_impact | 0.0105 | -0.0000 | 0.0026 | 0.0031 | 11 | 4 | -7 | 5 |
+| cost_ratio | 0.0099 | 0.0048 | 0.0022 | 0.0060 | 12 | 1 | -11 | 4 |
+| purchase_count_90d | 0.0094 | -0.0020 | 0.0014 | 0.0013 | 13 | 18 | 5 | 14 |
+| avg_item_value | 0.0089 | -0.0072 | 0.0026 | -0.0003 | 14 | 26 | 12 | 25 |
+| prior_max_purchase_value | 0.0076 | -0.0022 | 0.0021 | 0.0002 | 15 | 19 | 4 | 18 |
 
 Largest rank disagreements (permutation rank - SHAP rank):
 
@@ -377,8 +377,8 @@ LIME fits a local linear model around the case in the space of the model inputs;
 | classifier | 625 | 4 | 4 | purchase_count_365d, spend_365d, purchase_frequency, prior_mean_gap_days, purchase_count_180d | purchase_count_365d, spend_365d, commercial_region, purchase_count_180d, purchase_frequency | prior_mean_gap_days | commercial_region |
 | classifier hold-out | 74 | 5 | 5 | spend_365d, purchase_count_365d, prior_total_spend, purchase_frequency, prior_purchase_count | spend_365d, prior_total_spend, purchase_count_365d, purchase_frequency, prior_purchase_count |  |  |
 | classifier hold-out | 218 | 5 | 5 | prior_total_spend, purchase_count_365d, customer_since_year, prior_purchase_count, spend_365d | spend_365d, purchase_count_365d, prior_total_spend, prior_purchase_count, customer_since_year |  |  |
-| regressor | 790 | 5 | 0 | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, transport_method, spend_90d | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, spend_90d, transport_method |  |  |
-| regressor | 102 | 5 | 0 | purchase_month, transport_method, purchase_frequency, prior_total_spend, prior_max_purchase_value | transport_method, prior_max_purchase_value, purchase_month, prior_total_spend, purchase_frequency |  |  |
-| regressor hold-out | 278 | 4 | 0 | spend_365d, prior_std_purchase_value, prior_mean_purchase_value, purchase_month, spend_180d | spend_365d, prior_mean_purchase_value, prior_std_purchase_value, spend_90d, purchase_month | spend_180d | spend_90d |
+| regressor | 790 | 5 | 5 | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, transport_method, spend_90d | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, spend_90d, transport_method |  |  |
+| regressor | 102 | 5 | 5 | purchase_month, transport_method, purchase_frequency, prior_total_spend, prior_max_purchase_value | transport_method, prior_max_purchase_value, purchase_month, prior_total_spend, purchase_frequency |  |  |
+| regressor hold-out | 278 | 4 | 4 | spend_365d, prior_std_purchase_value, prior_mean_purchase_value, purchase_month, spend_180d | spend_365d, prior_mean_purchase_value, prior_std_purchase_value, spend_90d, purchase_month | spend_180d | spend_90d |
 
-Mean overlap of the top 5: 4.1 / 5; mean number of the SHAP top 5 found by LIME with the same sign: 3.0 / 5.
+Mean overlap of the top 5: 4.1 / 5; mean number of the SHAP top 5 found by LIME with the same sign: 4.1 / 5.

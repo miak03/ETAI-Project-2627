@@ -60,10 +60,7 @@ def global_plots(ex: Explained, tag: str, out: Path, n_top: int, groups: dict, t
     files["beeswarm"] = _save(plt.gcf(), out / f"{tag}_global_beeswarm.png")
 
     for rank, name in enumerate(driver_table(ex, task).feature[:3], start=1):
-        shap.plots.scatter(expl[:, name], color=expl, show=False)
-        plt.gca().set_ylabel(f"SHAP value ({ex.scale})")
-        plt.gcf().suptitle(f"{tag}: dependence on {name}", y=1.02)
-        files[f"dependence_{rank}"] = _save(plt.gcf(), out / f"{tag}_dependence_{rank}_{_slug(name)}.png")
+        files[f"dependence_{rank}"] = _save(dependence_figure(ex, expl, name, tag), out / f"{tag}_dependence_{rank}_{_slug(name)}.png")
 
     grouped = group_values(ex, groups)
     gexpl = shap.Explanation(values=grouped.to_numpy(), base_values=ex.base, feature_names=list(grouped.columns))
@@ -75,6 +72,28 @@ def global_plots(ex: Explained, tag: str, out: Path, n_top: int, groups: dict, t
     plt.gcf().suptitle(title.format("grouped features, every test purchase"), y=1.02)
     files["group_beeswarm"] = _save(plt.gcf(), out / f"{tag}_group_beeswarm.png")
     return files
+
+
+def dependence_figure(ex: Explained, expl, name: str, tag: str):
+    """SHAP value against the feature value, coloured by the feature it interacts with most.
+
+    (Drawn with matplotlib: shap's own scatter plot garbles the colour-bar ticks with this matplotlib version.)
+    """
+    j = ex.names.index(name)
+    inter = shap.utils.approximate_interactions(name, expl.values, expl.data, feature_names=ex.names)
+    other = ex.names[inter[0]]
+    x, c, y = expl.data[:, j], expl.data[:, ex.names.index(other)], expl.values[:, j]
+    lo, hi = np.nanpercentile(c, [1, 99])
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    points = ax.scatter(x, y, c=c, cmap="coolwarm", vmin=lo, vmax=hi if hi > lo else lo + 1, s=9, alpha=0.8)
+    fig.colorbar(points, ax=ax, label=f"{other} (colour clipped at the 1st-99th percentile)")
+    ax.axhline(0, color="grey", lw=0.6, ls=":")
+    categorical = not pd.api.types.is_numeric_dtype(ex.raw[name])
+    ax.set_xlabel(name + (" (target-encoded level)" if categorical else ""))
+    ax.set_ylabel(f"SHAP value ({ex.scale})")
+    ax.set_title(f"{tag}: dependence on {name}")
+    fig.tight_layout()
+    return fig
 
 
 def group_correlation(X: pd.DataFrame, groups: dict, out: Path) -> tuple:
@@ -265,8 +284,8 @@ def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.nda
     out = []
     for z in Z_rows:
         e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
-        key = next(iter(e.local_exp))
-        out.append(sorted(e.local_exp[key], key=lambda t: -abs(t[1]))[:5])
+        # label 1: the positive class, or (regression) the prediction itself; LIME stores a sign-flipped copy under 0
+        out.append(sorted(e.local_exp[1], key=lambda t: -abs(t[1]))[:5])
     return out
 
 
