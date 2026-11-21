@@ -61,7 +61,7 @@ def _release_cache(pipeline, memory) -> None:
         shutil.rmtree(memory, ignore_errors=True)
 
 
-def _kept_features(pipeline) -> list:
+def kept_features(pipeline) -> list:
     """Names of the features the fitted pipeline's model actually sees."""
     names = pipeline.named_steps["prep"].get_feature_names_out()
     names = [n.split("__", 1)[1] for n in names]
@@ -188,7 +188,7 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
     # Hold-out: fit on the training part, score the latest period.
     pipeline.fit(X_train, y_train)
     _release_cache(pipeline, memory)
-    kept = _kept_features(pipeline)
+    kept = kept_features(pipeline)
     prob = pipeline.predict_proba(ctx["X_holdout"])[:, 1]
     holdout = classification_metrics(ctx["y_holdout"], prob, threshold)
     cust_holdout = customer_report(ctx["y_holdout"], prob, threshold, ctx["X_holdout"][customer], ctx["counts"], top_n)
@@ -313,7 +313,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
 
     pipeline.fit(ctx["X_train"], y_fit)
     _release_cache(pipeline, memory)
-    kept = _kept_features(pipeline)
+    kept = kept_features(pipeline)
     holdout = regression_metrics(ctx["y_holdout"], to_eur(pipeline.predict(ctx["X_holdout"])))
     log(f"  hold-out RMSE {holdout['rmse']:.2f} · MAE {holdout['mae']:.2f} · R² {holdout['r2']:.4f}")
     report += ["", "--- Feature selection ---",

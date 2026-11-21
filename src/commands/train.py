@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from src.config import config_hash
-from src.experiment import assess_classifier, assess_regressor, refit, setup_classification, setup_regression
+from src.experiment import assess_classifier, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import load_model, save_model, save_run, save_scores
 from src.selection import select_model
 
@@ -57,7 +57,8 @@ def train(task: str, config: dict) -> None:
 
     bundle = {
         "task": task, "model": model, "config_hash": config_hash(config), "pipeline": pipeline, "trained_at": datetime.now().isoformat(timespec="seconds"),
-        "training_rows": len(ctx["X"]), "best_params": result["best_params"], "kept_features": result["kept"],
+        "training_rows": len(ctx["X"]), "best_params": result["best_params"], "kept_features": kept_features(pipeline),     # read from the REFIT pipeline (the feature selection is refit on all rows)
+        "kept_features_assessment": result["kept"],  # what the assessment run (training part only) kept
         "holdout": result["holdout"],
         "threshold": None if regression else result["threshold"],
         "log_target": result["log_target"] if regression else None,
@@ -72,7 +73,8 @@ def train(task: str, config: dict) -> None:
     save_run(output["results_dir"], run,
              f"{ctx['header']}\n\n" + (selection["text"] + "\n\n" if selection else "")
              + "\n\n".join(reports) + f"\n\nChosen model: {model}. Refit on all {len(ctx['X'])} training rows "
-             f"and saved to {path}\n")
+             f"and saved to {path}\nFeatures kept by the refit pipeline ({len(bundle['kept_features'])}): "
+             + ", ".join(bundle["kept_features"]) + "\n")
     print(f"  saved {model} to {path} (refit on all {len(ctx['X'])} rows)")
 
 
