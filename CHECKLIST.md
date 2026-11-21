@@ -6,16 +6,16 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold in the practical-class structure: a single entry point `main.py` (no command = the whole pipeline; commands `train`, `predict`, `client`, `compare`, `assess`, `dashboard`), logic in `src/commands/` and `src/`, dashboard in `app/`, scoreboard `results/runs.csv` and per-run reports.
+- ✅ Repo scaffold in the practical-class structure: a single entry point `main.py` (no command = the whole pipeline; commands `train`, `predict`, `client`, `compare`, `assess`, `experiment`, `explain`, `dashboard`), logic in `src/commands/` and `src/`, dashboard in `app/`, scoreboard `results/runs.csv` and per-run reports.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
-- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`app/dashboard.py`, `python main.py dashboard`; run `python main.py` first); ⬜ explainability (Phase 5), packaging (Phase 6).
+- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`app/dashboard.py`, `python main.py dashboard`; run `python main.py` first); 🟡 explainability (Phase 5: SHAP + cross-checks done, report text is a draft), ⬜ packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
 - ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
-- 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; also `matplotlib`, `streamlit`, `pytest`; still missing `shap` (Phase 5).
+- ✅ `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; also `matplotlib`, `streamlit`, `pytest`; `shap` and `lime` (Phase 5) added.
 - ✅ Model-assessment strategy — temporal with a 98-day gap (`src/splits.py`, `cv.gap_days`): rows sorted by `purchase_date`, latest 20% held out, expanding-window CV; folds and holdout never train on the 98 days before their validation period; same folds for tuning and out-of-fold predictions.
 
 ## Phase 1 — Exploration & cleaning (3 points)
@@ -50,7 +50,10 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - 🟡 Client interface (`python main.py client`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
 
 ## Phase 5 — Explainability + open-ended section — 3 points
-- ⬜ SHAP/LIME on both models: global **and** per-customer explanations.
+- ✅ SHAP on both saved models, global **and** per-customer (`python main.py explain`; `src/explain.py`, `src/explain_report.py`): bar, beeswarm, dependence, grouped view (groups in `config.yaml`, correlation evidence), 13 local waterfall cases (7 from test.csv incl. the retention opportunity and the same customer at two purchases, hold-out false positive / negative, 3 regression cases). Native scales: probability / log-odds for the classifier, log1p(spend) with factors for the regressor; additivity tested (`tests/test_explain.py`). Plots and summary in `reports/explain/`.
+- ✅ Cross-checks (comparison only): permutation importance on the hold-out vs SHAP (Spearman), linear-regression coefficients vs SHAP, LIME vs SHAP on the same cases.
+- ✅ Explanations in the client (top 3 reasons for the decision and the spend) and in the dashboard ("Why this prediction?" panel, value-weighted spend).
+- 🟡 `reports/EXPLAINABILITY.md` — results and a DRAFT business interpretation; the team still has to decide what goes into the report and rewrite the interpretation.
 - ⬜ Open-ended section (makes the project stand out): commercial dashboard, full UI, error analysis, ablation, temporal stability, calibration, spend uncertainty, …
 
 ## Phase 6 — Package & submit

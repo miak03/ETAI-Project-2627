@@ -46,7 +46,11 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/predict.py` | `predict`: loads the saved models (never retrains) and writes the Kaggle submission and the spend predictions for `test.csv`. |
 | `src/commands/client.py` | `client`: for one new purchase, the probability and decision of a repeat purchase and the expected spend. |
 | `src/commands/dashboard.py` | `dashboard`: starts Streamlit on `app/dashboard.py`. |
-| `app/dashboard.py` | The commercial dashboard (Streamlit). |
+| `app/dashboard.py` | The commercial dashboard (Streamlit), with the "Why this prediction?" panel and the value-weighted spend. |
+| `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
+| `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
+| `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
+| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md` and `reports/explain/` (plots and `summary.md`). |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
@@ -112,6 +116,8 @@ python main.py compare --task regression        # all regressors
 python main.py compare --models xgboost lightgbm
 python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
 python main.py assess --task regression --model xgboost
+python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
+python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
 ```
 
@@ -129,6 +135,19 @@ Outputs:
 
 The regression model is trained only on customers who actually returned, so `predict` and `client`
 apply it only to the purchases the classifier predicts will return (the others get an expected spend of 0).
+
+## Explaining the models
+
+`python main.py explain` explains the **saved** models with SHAP and writes the plots to `reports/explain/` (tracked by git, so the report renders on GitHub) and the tables to `reports/explain/summary.md`; `reports/EXPLAINABILITY.md` is the write-up. Add `--config <file>` as for every command. The settings are in the `explain` block of `config.yaml` (background size, number of features shown, seed, the feature groups).
+
+How to read the plots:
+- **Scale.** SHAP values add up: base value + sum of the SHAP values = the model's output on its native scale. The classifier is explained on the scale where it is additive: **probability** for a random forest (a SHAP value of 0.05 = 5 percentage points), **log-odds** for logistic regression and the boosting models (exp = odds multiplier). Every local plot states the scale, the resulting probability and marks the decision threshold (red dashed line). The regressor is explained on **log1p(spend)**: `exp(SHAP value)` is a multiplicative **factor** on the spend (+0.10 = x1.11), and each case states the predicted spend in EUR.
+- **Base value** `E[f(X)]` is the average output over a random sample of 200 training rows; each bar moves the prediction away from it.
+- **Beeswarm**: one dot per test purchase; colour = feature value (red high, blue low); position = effect on the output.
+- **Groups**: strongly correlated features (rolling windows, prior_* statistics, ...) are summed into six groups defined in `config.yaml` (`explain.groups`, correlation evidence in `summary.md`). Correlated features share the credit, so inside a group read *"in our model the effect is carried by X"*, not *"X matters more than Y"*; compare groups, not single features.
+- **Cross-checks** (permutation importance on the hold-out, linear coefficients, LIME) are for comparison only.
+
+In `python main.py client` the three largest reasons for the decision (and, for a predicted returner, for the spend) are printed with the feature value, the direction and the size of the SHAP contribution. In the dashboard, the customer explorer has a "Why this prediction?" panel (top 5 reasons of the customer's latest purchase) and a **value-weighted spend** column: return probability x the regressor's spend prediction for every row (also the predicted non-returners), summed in the totals and available as a top-10 ranking. The official outputs (`predict`: Kaggle submission and `spend_predictions.csv`) are unchanged.
 
 ## Assessment strategy
 
