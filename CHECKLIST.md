@@ -52,6 +52,8 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 ## Phase 5 — Explainability + open-ended section — 3 points
 - ✅ SHAP on both saved models, global **and** per-customer (`python main.py explain`; `src/explain.py`, `src/explain_report.py`): bar, beeswarm, dependence, grouped view (groups in `config.yaml`, correlation evidence), 13 local waterfall cases (7 from test.csv incl. the retention opportunity and the same customer at two purchases, hold-out false positive / negative, 3 regression cases). Native scales: probability / log-odds for the classifier, log1p(spend) with factors for the regressor; additivity tested (`tests/test_explain.py`). Plots and summary in `reports/explain/`.
 - ✅ Cross-checks (comparison only): permutation importance on the hold-out vs SHAP (Spearman), linear-regression coefficients vs SHAP, LIME vs SHAP on the same cases.
+- ✅ Calibration (`calibration` config, `python main.py calibration`, `reports/CALIBRATION.md`): reliability plot, Brier 0.1917 -> 0.1804 (isotonic); decision and submission stay on the raw probabilities, value-weighted spend uses the calibrated one.
+- ✅ Review fixes: redundant `discount_impact` dropped, cyclical month / weekday (`data.cyclical_dates`), saved bundle records the features of the refit pipeline.
 - ✅ Explanations in the client (top 3 reasons for the decision and the spend) and in the dashboard ("Why this prediction?" panel, value-weighted spend).
 - 🟡 `reports/EXPLAINABILITY.md` — results and a DRAFT business interpretation; the team still has to decide what goes into the report and rewrite the interpretation.
 - ⬜ Open-ended section (makes the project stand out): commercial dashboard, full UI, error analysis, ablation, temporal stability, calibration, spend uncertainty, …

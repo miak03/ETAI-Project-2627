@@ -50,7 +50,8 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
 | `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
 | `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
-| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md` and `reports/explain/` (plots and `summary.md`). |
+| `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
+| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
@@ -117,6 +118,7 @@ python main.py compare --models xgboost lightgbm
 python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
 python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
+python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
 python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
 ```
@@ -178,6 +180,10 @@ Training is customer-weighted (`training.customer_weighting: true`): each traini
 ## Calendar features (cyclical encoding)
 
 The purchase month and the day of the week are circular: December is next to January and Sunday next to Monday, but as the numbers 12 and 1 (or 6 and 0) they look far apart to a model, and for linear models a single number can only express a straight-line effect over the year. With `data.cyclical_dates: true` (default) each is replaced by a pair `purchase_month_sin`, `purchase_month_cos` (angle = 2π · (month − 1) / 12) and `purchase_dayofweek_sin`, `purchase_dayofweek_cos` (2π · weekday / 7), so the two points on the circle are neighbours and a smooth seasonal pattern can be learned with two features. Set it to `false` to get the plain numbers back. The explanations add the SHAP values of a pair and show it as one feature (`purchase_month`, with the month rebuilt from the pair), so the plots and the client output stay readable; the sum is exact because SHAP values are additive.
+
+## Calibration
+
+The random forest is over-confident in the middle of the range (scored 0.65 -> 51% return on the hold-out; Brier 0.1917). `calibration.method` (`isotonic`, `sigmoid` or `null`) stores a `CalibratedClassifierCV`-based calibrator, fitted on the date-gap out-of-fold probabilities of the training part, next to the classifier (hold-out Brier 0.1804 with isotonic). Because it is monotone, calibration does not improve CV F1, so the **decision threshold and the Kaggle submission keep using the raw probabilities**; the calibrated probability feeds the dashboard's value-weighted spend and is shown by `client`. Details, reliability plot and before/after numbers: `reports/CALIBRATION.md`; reproduce with `python main.py calibration`.
 
 The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Linha`, Spearman 0.996 with the raw `Total Desc_ Linha`) is dropped through `data.drop_after_features`; the raw columns carry the same information.
 
