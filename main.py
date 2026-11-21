@@ -1,66 +1,74 @@
 """
-Entry point for one experiment: assess ONE model on one task and add it to the scoreboard.
+The single entry point of the project.
 
-    python main.py                                   # classification, the model named in config.yaml
-    python main.py --task regression                 # spend_next_90d, regression.model
-    python main.py --model lightgbm                  # any model listed in the config
-    python main.py --config my_config.yaml
+    python main.py                  # the whole pipeline: train (only if needed) -> batch prediction
+    python main.py --retrain        # same, but always train first
 
-Flow:
-    load -> clean -> join clientes -> features -> date-gap folds + hold-out (latest 20%)
-    -> no-model floor on the same folds -> untuned CV
-    -> if tuning.enabled: (nested CV) + Optuna on the folds -> tuned CV
-    -> classification: F1 threshold from the out-of-fold probabilities
-    -> fit on the training part, evaluate on the hold-out
-    -> report (results/run_<id>.txt) + one row on the scoreboard (results/runs.csv)
+    python main.py train [--task classification|regression|both]
+    python main.py predict
+    python main.py client --id <ID> | --file <csv> | --json '<json>'
+    python main.py compare [--task ...] [--models ...]
+    python main.py assess --model <name> [--task ...]
+    python main.py dashboard
 
-Nothing is saved for deployment here; that is train.py. To assess several models on the same folds
-in one go, run compare_models.py.
+Every command accepts --config <file> (default config.yaml).
+
+With no command, the saved models are reused if both exist and were trained with the current config
+(a hash of the config sections that decide the model is stored in each saved model); otherwise both
+tasks are trained first (including the automatic model choice). Then the Kaggle submission and the
+spend predictions are written.
 """
 import argparse
 
-import yaml
+from src.commands import assess, client, compare, dashboard, predict, train
+from src.config import load_config
 
-from src.experiment import assess_classifier, assess_regressor, setup_classification, setup_regression
-from src.results import save_run, save_scores, scoreboard_text
-
-BOARD_COLUMNS = ["run", "model", "tuned", "feature_selection", "mean", "std", "untuned", "floor"]
-
-
-def load_config(path: str = "config.yaml") -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
-
-
-def parse_args(description: str):
-    parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--task", choices=["classification", "regression"], default="classification")
-    parser.add_argument("--model", help="model name from the config (default: the config's choice)")
-    parser.add_argument("--config", default="config.yaml")
-    return parser.parse_args()
+COMMANDS = {
+    "train": (train, "train and save the deployed models (classification and/or regression)"),
+    "predict": (predict, "batch prediction for test.csv with the saved models (Kaggle submission + spend)"),
+    "client": (client, "score one purchase (--id, --file or --json) with the saved models"),
+    "compare": (compare, "assess several models on the same folds and compare them"),
+    "assess": (assess, "assess ONE model and add it to the scoreboard"),
+    "dashboard": (dashboard, "start the Streamlit dashboard"),
+}
 
 
-def main():
-    args = parse_args("Assess one model and add it to the scoreboard.")
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Run the whole pipeline, or one step of it.")
+    parser.add_argument("--config", default="config.yaml", help="config file (default: config.yaml)")
+    parser.add_argument("--retrain", action="store_true", help="(no command) train even if the saved models are up to date")
+    sub = parser.add_subparsers(dest="command", metavar="command")
+    for name, (module, help_text) in COMMANDS.items():
+        p = sub.add_parser(name, help=help_text, description=help_text)
+        p.add_argument("--config", default=argparse.SUPPRESS, help="config file (default: config.yaml)")
+        module.add_arguments(p)
+    return parser
+
+
+def run_pipeline(args, config: dict) -> None:
+    up_to_date, why = train.models_status(config)
+    if args.retrain:
+        print("=== --retrain: training both models ===")
+    elif not up_to_date:
+        print(f"=== Saved models not usable ({why}): training both models ===")
+    if args.retrain or not up_to_date:
+        train.train_tasks(config, "both")
+        print("\n>>> Models: TRAINED just now.")
+    else:
+        print("=== >>> Models: REUSED (saved models exist and match the current config; use --retrain to force) ===")
+    print("\n=== Batch prediction ===")
+    predict.run(args, config)
+
+
+def main() -> None:
+    args = build_parser().parse_args()
     config = load_config(args.config)
-    regression = args.task == "regression"
-    model = args.model or (config["regression"]["model"] if regression else config["model"])
-
-    if model == "auto":
-        raise SystemExit("The configured model is 'auto' (chosen by train.py). Pass --model <name> to assess one model.")
-    print(f"Task: {args.task}   |   model: {model}")
-    ctx = setup_regression(config) if regression else setup_classification(config)
-    print(f"Data: {len(ctx['X_train'])} training rows   |   {len(ctx['X_holdout'])} hold-out rows (latest period)")
-    result = (assess_regressor if regression else assess_classifier)(ctx, model)
-
-    output = config["output"]
-    runs = save_scores(output["scoreboard"], result["row"])
-    board = scoreboard_text(runs, args.task, result["row"]["metric"],
-                            BOARD_COLUMNS + (["holdout_rmse"] if regression else ["threshold", "holdout_f1"]))
-    print(f"\nScoreboard ({args.task}, best first)\n{board}")
-    path = save_run(output["results_dir"], result["row"]["run"],
-                    f"{ctx['header']}\n\n{'=' * 70}\n{result['report']}\n\nScoreboard:\n{board}\n")
-    print(f"\nFull report: {path}")
+    if args.command is None:
+        run_pipeline(args, config)
+    else:
+        if args.retrain:
+            raise SystemExit("--retrain only applies to `python main.py` without a command (use `train` to train).")
+        COMMANDS[args.command][0].run(args, config)
 
 
 if __name__ == "__main__":
