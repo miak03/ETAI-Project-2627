@@ -13,3 +13,6 @@ venv/
 # Generated artifacts
 models/
 results/
+
+# Local reference files (not part of the repo)
+RULES.md
