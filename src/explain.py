@@ -25,6 +25,8 @@ from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 
 from src.data import build_X, classification_xy, load_training_data, regression_xy
 
+from src.features import CYCLES
+
 PROBABILITY, LOG_ODDS, LOG_SPEND, EUR = "probability", "log-odds", "log1p(spend)", "EUR"
 _SHAP_NATIVE = (LogisticRegression, LinearRegression, Ridge, RandomForestClassifier, RandomForestRegressor,
                 ExtraTreesClassifier, ExtraTreesRegressor)
@@ -108,6 +110,9 @@ class Explained:
     Z: np.ndarray          # (rows, features) model inputs (preprocessed)
     raw: pd.DataFrame      # (rows, features) the original values of those columns
     scale: str
+    model_names: list = None          # the unmerged model inputs (a sin / cos pair is two inputs) ...
+    model_values: np.ndarray = None   # ... their SHAP values ...
+    model_Z: np.ndarray = None        # ... and values: what LIME and the coefficient table index into
 
     def shap_explanation(self, rows=None, numeric_data: bool = False) -> shap.Explanation:
         """A shap.Explanation; numeric_data=True puts raw numeric values (encoded levels for categoricals) in .data."""
@@ -150,7 +155,34 @@ class ModelExplainer:
             values, base = values[:, :, 1], base[:, 1]
         base = np.broadcast_to(base, (len(Z),)).astype(float)
         raw = X[self.names].reset_index(drop=True)
-        return Explained(self.names, values, base, model_output(self.model, Z, self.scale), Z, raw, self.scale)
+        names, merged_values, merged_Z, raw = merge_cyclical(self.names, values, Z, raw)
+        return Explained(names, merged_values, base, model_output(self.model, Z, self.scale), merged_Z, raw, self.scale,
+                         self.names, values, Z)
+
+
+def merge_cyclical(names: list, values: np.ndarray, Z: np.ndarray, raw: pd.DataFrame) -> tuple:
+    """Show a sin / cos pair (purchase_month_sin + _cos) as ONE feature (purchase_month).
+
+    SHAP values are additive, so the two values are summed (additivity is unchanged); the shown value is the
+    month (1-12) or weekday (0 = Monday) rebuilt from the pair. A pair with only one member stays as it is.
+    """
+    names, values, Z, raw = list(names), values.copy(), Z.copy(), raw.copy()
+    for base, period in CYCLES.items():
+        s, c = f"{base}_sin", f"{base}_cos"
+        if s not in names or c not in names:
+            continue
+        js, jc = names.index(s), names.index(c)
+        angle = np.arctan2(raw[s].astype(float), raw[c].astype(float)) % (2 * np.pi)
+        position = np.round(angle / (2 * np.pi) * period).astype(float) % period
+        shown = position + (1 if base == "purchase_month" else 0)
+        shown[raw[s].isna().to_numpy()] = np.nan
+        values[:, js] += values[:, jc]
+        raw[s] = shown
+        raw = raw.rename(columns={s: base}).drop(columns=c)
+        keep = [j for j in range(len(names)) if j != jc]
+        names[js] = base
+        names, values, Z = [names[j] for j in keep], values[:, keep], Z[:, keep]
+    return names, values, Z, raw
 
 
 def background_rows(config: dict, task: str, size: int, seed: int) -> pd.DataFrame:
@@ -193,6 +225,8 @@ def group_values(ex: Explained, groups: dict) -> pd.DataFrame:
 
 def direction_label(ex: Explained, feature: str, task: str) -> str:
     """How the SHAP value moves with the feature value (Spearman), as words."""
+    if feature in CYCLES:
+        return "cyclical (depends on the time of the year / week, see the dependence plot)"
     j = ex.names.index(feature)
     column = ex.raw[feature]
     numeric = pd.api.types.is_numeric_dtype(column)

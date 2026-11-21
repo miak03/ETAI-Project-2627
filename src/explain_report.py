@@ -245,7 +245,7 @@ def permutation_table(bundle: dict, ctx: dict, explainer: ModelExplainer, ex: Ex
     cols = list(X.columns)
     main = result["rmse" if regression else "f1"]
     perm = pd.Series(main.importances_mean, index=cols)
-    shap_abs = pd.Series(np.abs(ex.values).mean(0), index=ex.names)
+    shap_abs = pd.Series(np.abs(ex.model_values).mean(0), index=ex.model_names)     # per model input (sin and cos apart)
     table = pd.DataFrame({"mean_abs_shap": shap_abs, "perm_importance": perm.reindex(shap_abs.index),
                           "perm_std": pd.Series(main.importances_std, index=cols).reindex(shap_abs.index)})
     if not regression:     # threshold-free companion: F1 at one fixed threshold is a noisy score to shuffle
@@ -267,12 +267,13 @@ def coefficient_table(explainer: ModelExplainer, ex: Explained):
     if coef is None:
         return None
     coef = np.ravel(coef)
-    table = pd.DataFrame({"coef": coef, "factor_per_unit": np.exp(coef), "coef_x_std": coef * ex.Z.std(0),
-                          "mean_abs_shap": np.abs(ex.values).mean(0)}, index=ex.names)
+    names, values, Z = ex.model_names, ex.model_values, ex.model_Z        # one row per model input (sin and cos apart)
+    table = pd.DataFrame({"coef": coef, "factor_per_unit": np.exp(coef), "coef_x_std": coef * Z.std(0),
+                          "mean_abs_shap": np.abs(values).mean(0)}, index=names)
     table["coef_rank"] = table.coef_x_std.abs().rank(ascending=False).astype(int)
     table["shap_rank"] = table.mean_abs_shap.rank(ascending=False).astype(int)
-    table["sign_agrees"] = np.sign(table.coef) == [np.sign(spearmanr(ex.Z[:, j], ex.values[:, j]).statistic) if ex.Z[:, j].std() > 0 else 0
-                                                  for j in range(len(ex.names))]
+    table["sign_agrees"] = np.sign(table.coef) == [np.sign(spearmanr(Z[:, j], values[:, j]).statistic) if Z[:, j].std() > 0 else 0
+                                                  for j in range(len(names))]
     return table.sort_values("mean_abs_shap", ascending=False)
 
 
@@ -293,10 +294,11 @@ def lime_comparison(ex: Explained, rows: list, lime: list) -> list:
     """Per case: top-5 SHAP vs top-5 LIME (overlap, who disagrees)."""
     out = []
     for i, entries in zip(rows, lime):
-        shap_top = [ex.names[j] for j in np.argsort(-np.abs(ex.values[i]))[:5]]
-        lime_top_names = [ex.names[j] for j, _ in entries]
-        lime_sign = {ex.names[j]: w for j, w in entries}
-        agree = [f for f in shap_top if f in lime_sign and np.sign(lime_sign[f]) == np.sign(ex.values[i, ex.names.index(f)])]
+        # LIME works on the model inputs (sin and cos apart); compare on the model inputs for both methods
+        shap_top = [ex.model_names[j] for j in np.argsort(-np.abs(ex.model_values[i]))[:5]]
+        lime_top_names = [ex.model_names[j] for j, _ in entries]
+        lime_sign = {ex.model_names[j]: w for j, w in entries}
+        agree = [f for f in shap_top if f in lime_sign and np.sign(lime_sign[f]) == np.sign(ex.model_values[i, ex.model_names.index(f)])]
         out.append({"shap": shap_top, "lime": lime_top_names, "overlap": len(set(shap_top) & set(lime_top_names)),
                     "sign_agree": len(agree), "only_shap": [f for f in shap_top if f not in lime_top_names],
                     "only_lime": [f for f in lime_top_names if f not in shap_top]})
@@ -479,7 +481,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     for label, explainer, ex, rows, is_reg, bg in jobs:
         if not rows:
             continue
-        lime = lime_top(explainer, bg.Z, ex.Z[rows], is_reg, cfg["lime_samples"], seed)
+        lime = lime_top(explainer, bg.model_Z, ex.model_Z[rows], is_reg, cfg["lime_samples"], seed)
         for i, c in zip(rows, lime_comparison(ex, rows, lime)):
             lime_summary.append({"model": label, "row": i, **c})
     lt = pd.DataFrame(lime_summary)

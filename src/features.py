@@ -21,12 +21,24 @@ def add_features(df: pd.DataFrame, feature_config: list) -> pd.DataFrame:
     return df
 
 
-def add_date_features(df: pd.DataFrame, date_column: str) -> pd.DataFrame:
-    """Add day-of-week and month from the date column (called before it is dropped)."""
+CYCLES = {"purchase_dayofweek": 7, "purchase_month": 12}    # period of each calendar feature
+
+
+def add_date_features(df: pd.DataFrame, date_column: str, cyclical: bool = False) -> pd.DataFrame:
+    """Add day-of-week and month from the date column (called before it is dropped).
+
+    cyclical=True replaces each number by a sin / cos pair on a circle of its period (December is next to
+    January, Sunday next to Monday): purchase_month_sin, purchase_month_cos, purchase_dayofweek_sin, ...
+    """
     if not date_column or date_column not in df.columns:
         return df
     df = df.copy()
     dates = pd.to_datetime(df[date_column])
-    df["purchase_dayofweek"] = dates.dt.dayofweek
+    df["purchase_dayofweek"] = dates.dt.day_of_week
     df["purchase_month"] = dates.dt.month
+    if cyclical:
+        for name, period in CYCLES.items():
+            angle = 2 * np.pi * (df[name] - (1 if name == "purchase_month" else 0)) / period
+            df[f"{name}_sin"], df[f"{name}_cos"] = np.sin(angle), np.cos(angle)
+            df = df.drop(columns=name)
     return df

@@ -34,7 +34,7 @@ def enrich(df: pd.DataFrame, data_config: dict) -> pd.DataFrame:
     """Join the customer table and add the date features (rows already cleaned)."""
     df = join_table(df, data_config.get("join_path"), data_config.get("join_key"),
                     data_config.get("join_features", []))
-    return add_date_features(df, data_config.get("date_column"))
+    return add_date_features(df, data_config.get("date_column"), data_config.get("cyclical_dates", False))
 
 
 def load_training_data(config: dict):

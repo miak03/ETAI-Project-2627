@@ -175,6 +175,12 @@ Implemented in `clean_data` and configured in `config.yaml`; rationale in `noteb
 
 Training is customer-weighted (`training.customer_weighting: true`): each training row gets the weight `1 / (rows of its customer)`, so a few very frequent customers do not dominate the model. Reason: hold-out F1 rises from 0.774 to 0.786 and the customer-weighted ROC-AUC from 0.663 to 0.704.
 
+## Calendar features (cyclical encoding)
+
+The purchase month and the day of the week are circular: December is next to January and Sunday next to Monday, but as the numbers 12 and 1 (or 6 and 0) they look far apart to a model, and for linear models a single number can only express a straight-line effect over the year. With `data.cyclical_dates: true` (default) each is replaced by a pair `purchase_month_sin`, `purchase_month_cos` (angle = 2π · (month − 1) / 12) and `purchase_dayofweek_sin`, `purchase_dayofweek_cos` (2π · weekday / 7), so the two points on the circle are neighbours and a smooth seasonal pattern can be learned with two features. Set it to `false` to get the plain numbers back. The explanations add the SHAP values of a pair and show it as one feature (`purchase_month`, with the month rebuilt from the pair), so the plots and the client output stay readable; the sum is exact because SHAP values are additive.
+
+The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Linha`, Spearman 0.996 with the raw `Total Desc_ Linha`) is dropped through `data.drop_after_features`; the raw columns carry the same information.
+
 ## Final models (automatic selection)
 
 `model` and `regression.model` are `"auto"` in `config.yaml`: `python main.py train` tunes and cross-validates **every** model of the task on the same date-gap folds (as `compare` does), picks the winner with the `selection` rule, then refits and saves only the winner (a model name instead pins that model). With the default rule `one_se` (the one-standard-error rule, Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2009, section 7.10) the chosen model is the simplest one (`selection.complexity_order`, simplest first) whose CV score is at least the best mean minus its standard error (std / sqrt(number of folds)); `one_std` uses the looser cut-off best mean minus one std, and `best` simply takes the highest CV score. A simpler model is preferred when the data cannot tell the models apart, because it is less likely to be overfitted to the folds.

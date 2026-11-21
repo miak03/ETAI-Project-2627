@@ -73,3 +73,18 @@ def test_saved_models_additivity():
         explainer = ModelExplainer(bundle, background_rows(config, task, 60, 0))
         ex = explainer.explain(X, check_additivity=False)
         assert np.abs(ex.base + ex.values.sum(1) - ex.output).max() < tol, (task, explainer.scale)
+
+
+def test_cyclical_dates_and_merge():
+    """December is next to January on the circle, and a sin / cos pair is shown as one feature with additive SHAP."""
+    from src.explain import merge_cyclical
+    from src.features import add_date_features
+    df = pd.DataFrame({"purchase_date": ["2024-01-15", "2024-12-15", "2024-07-01"]})
+    out = add_date_features(df, "purchase_date", cyclical=True)
+    assert "purchase_month" not in out and {"purchase_month_sin", "purchase_month_cos", "purchase_dayofweek_cos"} <= set(out)
+    jan, dec, jul = (out[["purchase_month_sin", "purchase_month_cos"]].iloc[i].to_numpy() for i in range(3))
+    assert np.linalg.norm(jan - dec) < np.linalg.norm(jan - jul)
+    assert add_date_features(df, "purchase_date")["purchase_month"].tolist() == [1, 12, 7]
+    names, values, Z, raw = merge_cyclical(["purchase_month_sin", "x", "purchase_month_cos"], np.array([[0.1, 0.2, 0.3]]),
+                                           np.zeros((1, 3)), out.iloc[[1]].assign(x=1.0)[["purchase_month_sin", "x", "purchase_month_cos"]])
+    assert names == ["purchase_month", "x"] and abs(values.sum() - 0.6) < 1e-12 and raw["purchase_month"].iloc[0] == 12

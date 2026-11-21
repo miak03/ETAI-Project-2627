@@ -6,6 +6,9 @@ data:
   target: "repeat_purchase_90d"
   id_column: "ID"
   customer_column: "customer_id"
+  # Encode the purchase month and day of week as sin / cos pairs on a circle (December next to January) instead of
+  # one number 1..12 / 0..6. Off = the plain numbers.
+  cyclical_dates: true
   # Training data only: drop exact duplicate rows (identical in every column except the ID).
   drop_duplicates: true
   # Keep IDs and future targets out of the model features.
@@ -402,8 +405,12 @@ explain:
       - gap_regularity           # prior_std_gap_days / prior_mean_gap_days
       - recency_ratio            # days_since_previous_purchase / customer_tenure_days
       - purchase_frequency       # prior_purchase_count / customer_tenure_days
-      - purchase_dayofweek
+      - purchase_dayofweek       # (the plain numbers when data.cyclical_dates is off)
       - purchase_month
+      - purchase_dayofweek_sin
+      - purchase_dayofweek_cos
+      - purchase_month_sin
+      - purchase_month_cos
     this_purchase:         # the basket of the purchase being scored
       - Total Bruto
       - Total Imp_

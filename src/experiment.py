@@ -106,7 +106,7 @@ def _setup_text(ctx: dict, data_for_noise=None) -> str:
     fe = config.get("feature_engineering", [])
     lines += ["", "--- Feature engineering ---",
               f"row-wise features ({len(fe)}): " + ", ".join(s["name"] for s in fe),
-              "date features: purchase_dayofweek, purchase_month"]
+              "date features: purchase_dayofweek, purchase_month (sin/cos pairs when data.cyclical_dates)"]
     if isinstance(ctx["cv"], list):
         lines += ["", "--- Splits (date ranges and row counts) ---",
                   describe_splits(ctx["cv"], ctx["dates_train"]).to_string(index=False),
