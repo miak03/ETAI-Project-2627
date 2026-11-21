@@ -78,18 +78,21 @@ Then, from the repository root (use `python3` on Mac if `python` is not found):
 
 ```bash
 # Experiments
-python main.py                                  # assess the classifier named in config.yaml (model:)
+python main.py --model xgboost                  # assess one classifier (a name; "auto" is only for train.py)
 python main.py --model lightgbm                 # assess another classifier from the config
-python main.py --task regression                # assess the regressor (regression.model)
+python main.py --task regression --model xgboost   # assess one regressor
 python compare_models.py                        # all classifiers, same folds, comparison + paired t-test
 python compare_models.py --task regression      # all regressors
 
 # Deployment
-python train.py                                 # train and save both models (models/)
+python train.py                                 # assess all models, pick one by the selection rule, save both (models/); ~9 min
 python predict.py                               # Kaggle submission + spend predictions for test.csv
 python client.py --id 10000006                  # one purchase from test.csv
 python client.py --json "{\"customer_id\": 519184, \"Total Bruto\": 582.05, \"prior_purchase_count\": 122}"
 python client.py --file new_purchase.csv        # purchase(s) with the columns of test.csv
+
+python train.py                                 # (first) the dashboard needs the saved models
+streamlit run dashboard.py                      # commercial dashboard (run python train.py first)
 ```
 
 Outputs:
@@ -110,24 +113,35 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 - Cross-validation is an expanding window with `cv.n_splits` folds: fold *i* trains on all purchases before `cut_i − cv.gap_days` (98 days) and validates on the period after `cut_i`. A fold never trains on purchases whose 90-day label window overlaps its validation period.
 - The held-out test gets the same gap: the 98 days before it are dropped from the training side.
 - The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `main.py` prints the date range and row count of every fold.
-- Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (off by default: no clear gain in CV).
+- Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (on by default, see below).
 
 ## Cleaning (summary)
 
 Implemented in `clean_data` and configured in `config.yaml`; rationale in `notebooks/miguel_eda.ipynb`:
 
-- Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates found are all blank rows). `test.csv` rows are never dropped.
+- Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates are all blank rows, as the cleaning report shows). `test.csv` rows are never dropped.
 - `prior_mean_purchase_value` is recomputed as `prior_total_spend / prior_purchase_count` where it is inconsistent (corrupted, 1e9 placeholders or sign-flipped); this uses only the row itself, so it also applies to the test rows.
-- Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` + the current purchase; `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
+- Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` (`spend_365d` excludes the current purchase); `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
 - Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
-- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). `commercial_zone` (21% of test rows are in zones unseen in train) and `payment_type` are dropped too.
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them).
+- `commercial_zone` and `payment_type` are **not** dropped: they are kept as features, and levels unseen in training (21% of test rows are in zones unseen in train) become `"other"`.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
+
+## Customer-weighted training
+
+Training is customer-weighted (`training.customer_weighting: true`): each training row gets the weight `1 / (rows of its customer)`, so a few very frequent customers do not dominate the model. Reason: hold-out F1 rises from 0.774 to 0.786 and the customer-weighted ROC-AUC from 0.663 to 0.704.
+
+## Final models (automatic selection)
+
+`model` and `regression.model` are `"auto"` in `config.yaml`: `python train.py` tunes and cross-validates **every** model of the task on the same date-gap folds (as `compare_models.py` does), picks the winner with the `selection` rule, then refits and saves only the winner (a model name instead pins that model). With the default rule `one_se` (the one-standard-error rule, Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2009, section 7.10) the chosen model is the simplest one (`selection.complexity_order`, simplest first) whose CV score is at least the best mean minus its standard error (std / sqrt(number of folds)); `one_std` uses the looser cut-off best mean minus one std, and `best` simply takes the highest CV score. A simpler model is preferred when the data cannot tell the models apart, because it is less likely to be overfitted to the folds.
+
+Because `train.py` now tunes all five models of both tasks, it takes about 9 minutes (measured: 8.8 min on a laptop). The table of scores, the cut-off and the reason for the choice are printed, saved in the run report (`results/`) and stored in the model bundle. Result of the last run: logistic regression (CV ROC-AUC 0.788 ± 0.017) for classification and linear regression (CV RMSE 2207 EUR vs 2104 for the best, XGBoost, whose std is 236) for the spend; on the hold-out linear regression also had the best RMSE (2325 vs 2681 for XGBoost).
 
 ## Nested cross-validation (optional)
 
 The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
 
-Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials`) and run `python main.py` (one model) or `python compare_models.py` (several, with the nested vs normal ranking). It does nothing when disabled.
+Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials`) and run `python main.py --model <name>` (one model) or `python compare_models.py` (several, with the nested vs normal ranking). It does nothing when disabled.
 
 - **How:** for every outer date-gap fold (the normal CV folds), inner date-gap folds (same splitter and `gap_days`) are built from the outer-training rows only; Optuna tunes on them, the best pipeline is refit on the outer-training rows and scored on the outer-validation rows. It uses exactly the same pipeline as the normal run. If an inner fold would have fewer than `min_inner_train_rows` (300) training rows or a single class, fewer inner splits are used for that outer fold (the first, small outer fold may get none and is then scored untuned); this is printed.
 - **Time:** about 260 model fits per model with the default 15 trials and 5 folds, roughly 10–20 minutes in total for the three default models on a laptop (`tuning.n_jobs` runs the tuning folds in parallel; RF / XGBoost / LightGBM already use all cores themselves).
@@ -138,13 +152,9 @@ Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials
 
 ## Evaluation metric
 
-The classifier is selected and scored with **ROC-AUC**. The positive class (`repeat_purchase_90d = 1`) is only slightly imbalanced (~56%), but ROC-AUC is preferred over accuracy because:
+Models are compared and tuned on **ROC-AUC**: it measures ranking quality across every decision threshold, so it does not depend on an arbitrary cut-off, and it is stable with the mild class imbalance (~56% positives). The Kaggle submission, however, is scored on **F1**, so the final decision threshold is not 0.5: it is chosen to maximise F1 on the out-of-fold predictions (`threshold` in `config.yaml`). In short: ROC-AUC picks and tunes the model, F1 sets the threshold that turns its probabilities into the submitted 0/1 labels.
 
-- It measures ranking quality across every decision threshold, so it does not depend on an arbitrary cut-off.
-- It is stable under class imbalance and lets us compare models with different operating points.
-- It matches the final client interface, which reports a "probability of returning" rather than a hard label.
-
-ROC-AUC is reported alongside average precision (PR-AUC, informative when the positive class is rare), F1, balanced accuracy and accuracy for completeness.
+Average precision, F1, balanced accuracy and accuracy are reported alongside for completeness.
 
 **Regression** (`spend_next_90d`) is evaluated with **RMSE, MAE and R² in EUR**, on the held-out customers who actually returned. The target is heavily right-skewed, so the regressor trains on `log1p(spend)`; models are compared and selected by RMSE in EUR (a custom scorer applies `expm1` to the predictions), and the final metrics are reported back on the original EUR scale.
 
@@ -159,7 +169,8 @@ Everything is driven by `config.yaml`. The sections:
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
 | `cv` | temporal folds, classification metrics, selection metric (`roc_auc`) |
-| `model` / `models` | the classifier main.py and train.py use, and the list of classifiers (name, class, params) |
+| `model` / `models` | the classifier train.py deploys (`auto` or a name), and the list of classifiers (name, class, params) |
+| `selection` | the automatic choice: rule (`one_std` / `best`) and the complexity order |
 | `tuning` | Optuna trials, Pipeline cache, per-model search spaces |
 | `threshold` | how the F1 threshold is chosen (all out-of-fold predictions, or the most recent folds) |
 | `training` / `evaluation` | customer-weighted training; customer-weighted evaluation (top customers) |
@@ -167,7 +178,7 @@ Everything is driven by `config.yaml`. The sections:
 | `regression` | the regressor in use (`regression.model`), the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own preprocessing, feature selection + tuning |
 | `output` | results folder, scoreboard, saved model paths, spend predictions file, submission prefix |
 
-To try another model for one run, pass `--model <name>`; to change the one used for deployment, edit `model` / `regression.model`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
+To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule is set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
 
 ## What to do next
 
