@@ -147,6 +147,17 @@ def choose_threshold(y, oof, cv, threshold_config: dict) -> dict:
     return out
 
 
+def fold_f1_at_threshold(y, oof, cv, threshold: float) -> np.ndarray:
+    """F1 of every validation fold when its out-of-fold probabilities are cut at one `threshold`.
+
+    The threshold is the F1-optimal one of the whole out-of-fold set (the one the deployed model uses),
+    so these scores are what the model choice on F1 compares. Rows no fold validates are not scored.
+    """
+    y, oof = np.asarray(y), np.asarray(oof)
+    folds = cv if isinstance(cv, list) else [(tr, va) for tr, va in cv.split(y)]
+    return np.array([f1_score(y[va], (oof[va] >= threshold).astype(int)) for _, va in folds])
+
+
 def classification_metrics(y, prob, threshold: float) -> dict:
     """Hold-out scores of one fitted classifier at its threshold."""
     pred = (np.asarray(prob) >= threshold).astype(int)

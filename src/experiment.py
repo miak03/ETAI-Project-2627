@@ -22,6 +22,7 @@ from src.data import classification_xy, load_training_data, regression_xy, split
 from src.evaluate import (
     build_scorers,
     choose_threshold,
+    fold_f1_at_threshold,
     classification_metrics,
     cross_validate_pipeline,
     customer_report,
@@ -178,7 +179,10 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
     # F1-optimal threshold from the out-of-fold predictions (all folds, or the most recent ones).
     thresholds = choose_threshold(y_train, oof, cv, config.get("threshold", {}))
     threshold = thresholds["used"]
-    report += ["", oof_classification_report(y_train, oof, threshold)]
+    fold_f1 = fold_f1_at_threshold(y_train, oof, cv, threshold)      # CV F1 at the out-of-fold threshold
+    report += ["", oof_classification_report(y_train, oof, threshold),
+               f"CV F1 at this threshold, per fold: {np.round(fold_f1, 4).tolist()} "
+               f"(mean {fold_f1.mean():.4f} ± {fold_f1.std():.4f})"]
     cust_oof = customer_report(y_train, oof, threshold, X_train[customer], ctx["counts"], top_n)
 
     # Hold-out: fit on the training part, score the latest period.
@@ -188,6 +192,8 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
     prob = pipeline.predict_proba(ctx["X_holdout"])[:, 1]
     holdout = classification_metrics(ctx["y_holdout"], prob, threshold)
     cust_holdout = customer_report(ctx["y_holdout"], prob, threshold, ctx["X_holdout"][customer], ctx["counts"], top_n)
+    floor_holdout_f1 = classification_metrics(ctx["y_holdout"], np.ones(len(ctx["y_holdout"])), 0.5)["f1"]
+    log(f"  CV f1 at the threshold {fold_f1.mean():.4f} ± {fold_f1.std():.4f}")
     log(f"  hold-out f1 {holdout['f1']:.4f} · roc_auc {holdout['roc_auc']:.4f}  (threshold {threshold:.4f})")
 
     report += ["", "--- Feature selection ---",
@@ -210,11 +216,14 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
            "customer_weighting": ctx["weight_column"] is not None, "metric": selection,
            "mean": fold_scores["validation"].mean(), "std": fold_scores["validation"].std(),
            "untuned": untuned, "floor": floor, "oof_f1": fold_scores["f1"].mean() if "f1" in metrics else np.nan,
+           "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(),
+           "floor_f1": floor_scores["f1"].mean() if "f1" in metrics else np.nan, "floor_holdout_f1": floor_holdout_f1,
            "threshold": threshold, **{f"holdout_{m}": v for m, v in holdout.items()},
            "tuned_params": str(best_params),
            **{f"fold_{i}": s for i, s in enumerate(fold_scores["validation"], start=1)}}
     return {"name": model_name, "pipeline": pipeline, "fold_scores": fold_scores, "oof": oof,
-            "threshold": threshold, "thresholds": thresholds, "holdout": holdout, "kept": kept,
+            "threshold": threshold, "thresholds": thresholds, "fold_f1": fold_f1,
+            "floor_f1_folds": floor_scores["f1"] if "f1" in metrics else None, "floor_holdout_f1": floor_holdout_f1, "holdout": holdout, "kept": kept,
             "best_params": best_params, "row": row, "nested_folds": folds, "report": "\n".join(report)}
 
 

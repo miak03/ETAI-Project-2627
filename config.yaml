@@ -216,6 +216,7 @@ models:
 # How `train` picks the final model when model / regression.model is "auto". Every model is tuned and
 # cross-validated on the same date-gap folds; the selection metric is cv.selection_metric / regression.selection_metric.
 selection:
+  metric: "f1"          # classification only: "f1" = CV F1 at each model's own out-of-fold F1-optimal threshold (the Kaggle metric); "roc_auc" = CV ROC-AUC. Tuning (Optuna) always optimises cv.selection_metric (ROC-AUC).
   rule: "one_se"         # "best" = highest CV score; "one_se" = simplest model within one standard error of the
                          # best (cut-off = best mean - std / sqrt(n_folds); Hastie, Tibshirani & Friedman, The
                          # Elements of Statistical Learning, 2009, sec. 7.10); "one_std" = cut-off best mean - std
