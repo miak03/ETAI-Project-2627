@@ -16,6 +16,7 @@ import pandas as pd
 
 from src.data import load_data
 from src.explain import LOG_SPEND, PROBABILITY, build_explainers, reason_text, reasons, scoring_X, to_probability
+from src.calibration import calibrated_threshold, format_probability_pair
 from src.predict import calibrated_probability, load_models, predict_purchases
 
 
@@ -54,10 +55,15 @@ def run(args, config: dict) -> None:
         purchase_id, customer = raw.get(config["data"]["id_column"]), raw.get("customer_id")
         label = lambda v: "unknown" if pd.isna(v) else int(v)
         print(f"\nPurchase {label(purchase_id)} (customer {label(customer)}, {kind})")
-        print(f"  probability of buying again within 90 days: {row['probability']:.1%}")
+        verdict = "WILL return" if row[target] else "will NOT return"
         if classifier.get("calibrator") is not None:
-            print(f"  calibrated probability ({classifier['calibration']}): {float(calibrated_probability(classifier, row['probability'])):.1%}")
-        print(f"  decision (threshold {classifier['threshold']:.2f}): {'WILL return' if row[target] else 'will NOT return'}")
+            p, t = format_probability_pair(float(calibrated_probability(classifier, row["probability"])), calibrated_threshold(classifier))
+            at = "  (right at the threshold: at or above counts as returning)" if p == t else ""
+            print(f"  probability of buying again within 90 days: {p} (threshold {t}) -> {verdict}{at}   [calibrated, {classifier['calibration']}]")
+            print(f"    raw model score {row['probability']:.1%} vs raw threshold {classifier['threshold']:.1%}: the decision is taken on the raw score; "
+                  "the calibrated pair above says the same")
+        else:
+            print(f"  probability of buying again within 90 days: {row['probability']:.1%} (threshold {classifier['threshold']:.1%}) -> {verdict}")
         if row[target]:
             print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR")
         else:

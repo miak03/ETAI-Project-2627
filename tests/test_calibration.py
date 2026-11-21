@@ -35,3 +35,17 @@ def test_reliability_table_counts_every_row():
     p, y = _data(500)
     table = reliability_table(y, p, 10)
     assert table.n.sum() == 500 and len(table) == 10
+
+
+def test_calibrated_threshold_matches_the_raw_decision_even_inside_a_flat_step():
+    """Isotonic maps ranges of raw probabilities to one value; the displayed comparison must still equal the decision."""
+    from src.calibration import calibrated_threshold
+    p, y = _data(3000)
+    calibrator = ProbabilityCalibrator("isotonic").fit(p, y)
+    plain = calibrator.model_.predict_proba(p.reshape(-1, 1))[:, 1]
+    assert len(np.unique(plain)) < len(np.unique(p)) / 5          # really a step function
+    for threshold in (0.3, float(np.sort(p)[1500]), 0.8):          # incl. a threshold taken from the middle of a step
+        bundle = {"threshold": threshold, "calibrator": calibrator}
+        cal, cthr = calibrator.predict(p), calibrated_threshold(bundle)
+        assert ((cal >= cthr) == (p >= threshold)).all()
+    assert calibrated_threshold({"threshold": 0.5}) == 0.5          # no calibrator: the raw threshold

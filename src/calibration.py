@@ -46,11 +46,23 @@ class ProbabilityCalibrator:
         self.model_.fit(scores, y[ok])
         return self
 
+    TIE_BREAK = 1e-4    # slope added inside isotonic steps (at most 0.01 percentage points)
+
     def predict(self, prob) -> np.ndarray:
+        """Calibrated probabilities, strictly increasing in the raw probability.
+
+        An isotonic fit is a step function: different raw probabilities share one calibrated value, so a
+        step that contains the decision threshold would make "calibrated >= calibrated threshold" disagree
+        with "raw >= threshold". A tiny slope inside the steps (TIE_BREAK x the raw probability, below the
+        displayed precision) keeps the order of the raw probabilities, so the comparison always matches
+        the decision. Sigmoid is strictly increasing already.
+        """
         prob = np.asarray(prob, dtype=float)
         out = np.full(prob.shape, np.nan)
         ok = ~np.isnan(prob)
         out[ok] = self.model_.predict_proba(prob[ok].reshape(-1, 1))[:, 1]
+        if self.method == "isotonic":
+            out[ok] = np.minimum(out[ok] + self.TIE_BREAK * prob[ok], 1.0)
         return out
 
 
@@ -63,6 +75,27 @@ def calibrated_probability(bundle: dict, prob):
     """Calibrated probability of a classifier bundle (the raw one when the bundle has no calibrator)."""
     calibrator = bundle.get("calibrator")
     return np.asarray(prob, dtype=float) if calibrator is None else calibrator.predict(prob)
+
+
+def calibrated_threshold(bundle: dict):
+    """The decision threshold on the calibrated scale: the calibrator applied to the raw threshold.
+
+    The calibrator is monotone, so "calibrated probability >= calibrated threshold" is the same decision as
+    "raw probability >= raw threshold". Without a calibrator it is the raw threshold.
+    """
+    calibrator = bundle.get("calibrator")
+    if calibrator is None:
+        return float(bundle["threshold"])
+    return float(calibrator.predict(np.array([bundle["threshold"]]))[0])
+
+
+def format_probability_pair(prob: float, threshold: float) -> tuple:
+    """(probability, threshold) as percentages, with enough decimals that two different values never look equal."""
+    for digits in (1, 2, 3):
+        a, b = f"{prob * 100:.{digits}f}%", f"{threshold * 100:.{digits}f}%"
+        if a != b:
+            return a, b
+    return f"{prob * 100:.2f}%", f"{threshold * 100:.2f}%"     # equal: the case sits right at the threshold ("at or above" returns)
 
 
 def crossfit_calibrated(oof, y, cv, method: str) -> np.ndarray:

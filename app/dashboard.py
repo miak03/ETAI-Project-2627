@@ -14,6 +14,7 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so `src` imports
 
 from src.config import load_config
+from src.calibration import calibrated_threshold, format_probability_pair
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
 from src.predict import calibrated_probability, load_models, predict_purchases, spend_if_returning
 
@@ -65,8 +66,14 @@ def show_why_panel(purchase_table, row_index, cfg):
     st.pyplot(fig)
     plt.close(fig)
     average = float(to_probability(ex.base[0], ex.scale))
-    st.write(f"This purchase scores {float(to_probability(ex.output[0], ex.scale)):.1%} (the average purchase scores {average:.1%}). "
-             + sentence(ex, 0, "classification"))
+    classifier = classifier_explainer.bundle
+    raw_p = float(to_probability(ex.output[0], ex.scale))
+    p, t = format_probability_pair(float(calibrated_probability(classifier, raw_p)), calibrated_threshold(classifier))
+    verdict = "will return" if raw_p >= classifier["threshold"] else "will not return"
+    at = " (right at the threshold: at or above counts as returning)" if p == t else ""
+    st.write(f"Probability of returning: {p} (threshold {t}) -> {verdict}{at}. The bars explain the raw model score "
+             f"({raw_p:.1%} against the raw threshold {classifier['threshold']:.1%}; the average purchase scores {average:.1%}), "
+             "which makes the decision. " + sentence(ex, 0, "classification"))
 
 
 # --------------------------------------------------
@@ -330,6 +337,7 @@ try:
     predictions["spend_if_returning"] = spend_if_returning(purchase, config, regressor)
     # The value uses the CALIBRATED probability (the decision keeps the raw one); same as the raw one if the model has no calibrator.
     predictions["calibrated_probability"] = calibrated_probability(classifier, predictions["return_probability"])
+    predictions["calibrated_threshold"] = calibrated_threshold(classifier)     # the decision threshold on the calibrated scale
     predictions["value_weighted_spend"] = predictions["calibrated_probability"] * predictions["spend_if_returning"]
 
 except Exception as e:
@@ -768,9 +776,20 @@ else:
 
                     col1, col2, col3 = st.columns(3)
 
+                    shown_p, shown_t = format_probability_pair(
+                        latest_prediction["calibrated_probability"], latest_prediction["calibrated_threshold"]
+                    )
                     col1.metric(
-                        "Return probability",
-                        f"{latest_prediction['return_probability']:.1%}",
+                        "Return probability (calibrated)",
+                        shown_p,
+                        help=f"Decision threshold on the same scale: {shown_t}. The decision is taken on the raw "
+                             f"score ({latest_prediction['return_probability']:.1%}, raw threshold {classifier['threshold']:.1%}); "
+                             "the calibrated pair gives the same answer.",
+                    )
+                    col1.caption(
+                        f"threshold {shown_t} -> "
+                        + ("WILL return" if latest_prediction["repeat_purchase_90d"] else "will NOT return")
+                        + (" (right at the threshold)" if shown_p == shown_t else "")
                     )
 
                     col2.metric(
@@ -879,7 +898,8 @@ else:
             st.dataframe(top_customers, use_container_width=True, hide_index=True)
             st.caption(
                 "Value-weighted spend = return probability x predicted spend if the customer returns, from the "
-                "customer's latest uploaded purchase. This ranking is a model prediction."
+                "customer's latest uploaded purchase. This ranking is a model prediction. A customer is predicted to return when the "
+                f"calibrated probability reaches the calibrated decision threshold ({calibrated_threshold(classifier):.1%})."
             )
         else:
             top_customers = (
