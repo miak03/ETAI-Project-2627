@@ -7,6 +7,8 @@ from the same date-gap folds (5 folds, 98-day gap) and seeds, all five classifie
 recent folds, 2 values: report only, never used to choose). Hold-out = the latest 20% of the training rows,
 scored at the threshold from the out-of-fold predictions; also never used to choose.
 
+Reproduce the tables with `python main.py experiment` (about 10 minutes; writes `results/experiment_classification.md`).
+
 ## Tables
 ### customer_weighting = true
 

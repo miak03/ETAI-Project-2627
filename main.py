@@ -9,6 +9,7 @@ The single entry point of the project.
     python main.py client --id <ID> | --file <csv> | --json '<json>'
     python main.py compare [--task ...] [--models ...]
     python main.py assess --model <name> [--task ...]
+    python main.py experiment
     python main.py dashboard
 
 Every command accepts --config <file> (default config.yaml).
@@ -20,7 +21,7 @@ spend predictions are written.
 """
 import argparse
 
-from src.commands import assess, client, compare, dashboard, predict, train
+from src.commands import assess, client, compare, dashboard, experiment, predict, train
 from src.config import load_config
 
 COMMANDS = {
@@ -29,6 +30,7 @@ COMMANDS = {
     "client": (client, "score one purchase (--id, --file or --json) with the saved models"),
     "compare": (compare, "assess several models on the same folds and compare them"),
     "assess": (assess, "assess ONE model and add it to the scoreboard"),
+    "experiment": (experiment, "reproduce the classification-choice tables (weighting on/off, all classifiers)"),
     "dashboard": (dashboard, "start the Streamlit dashboard"),
 }
 
