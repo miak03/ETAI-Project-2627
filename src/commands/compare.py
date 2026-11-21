@@ -1,36 +1,32 @@
 """
-Assess several models on the SAME folds in one run, and compare them.
+compare: assess several models on the SAME folds in one run, and compare them.
 
-    python compare_models.py                                     # every classifier in config.yaml
-    python compare_models.py --task regression                   # every regressor
-    python compare_models.py --models xgboost lightgbm           # only these
+    python main.py compare                                     # every classifier in config.yaml
+    python main.py compare --task regression                   # every regressor
+    python main.py compare --models xgboost lightgbm           # only these
 
-Each model goes through exactly what main.py does (floor, untuned CV, tuning, tuned CV, threshold,
+Each model goes through exactly what `assess` does (floor, untuned CV, tuning, tuned CV, threshold,
 hold-out) and gets its own row on the scoreboard. On top, a comparison table and a corrected paired
 t-test of every model against the best one, on the per-fold scores, so a small gap is not mistaken
 for a real difference. If nested_cv.enabled, the nested ranking is compared with the normal one.
 """
-import argparse
 from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 
-from main import load_config
 from src.evaluate import corrected_paired_test, validation_train_ratio
 from src.experiment import assess_classifier, assess_regressor, setup_classification, setup_regression
 from src.results import save_run, save_scores
 from src.tuning import summarize_nested
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Assess several models on the same folds and compare them.")
+def add_arguments(parser) -> None:
     parser.add_argument("--task", choices=["classification", "regression"], default="classification")
     parser.add_argument("--models", nargs="+", help="model names from the config (default: all)")
-    parser.add_argument("--config", default="config.yaml")
-    args = parser.parse_args()
 
-    config = load_config(args.config)
+
+def run(args, config: dict) -> None:
     regression = args.task == "regression"
     listed = config["regression"]["models"] if regression else config["models"]
     names = args.models or [m["name"] for m in listed]
@@ -87,6 +83,3 @@ def main():
     path = save_run(config["output"]["results_dir"], run, f"{ctx['header']}\n\n{text}\n\n" + "\n\n".join(reports))
     print(f"\nFull report: {path}")
 
-
-if __name__ == "__main__":
-    main()

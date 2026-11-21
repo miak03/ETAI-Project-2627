@@ -1,25 +1,28 @@
 """
-Train the deployed models: from the raw data to a saved model, so predicting never retrains.
+train: the deployed models, from the raw data to a saved model, so predicting never retrains.
 
-    python train.py                        # both tasks
-    python train.py --task classification  # only the classifier (config: model)
-    python train.py --task regression      # only the regressor   (config: regression.model)
+    python main.py train                        # both tasks
+    python main.py train --task classification  # only the classifier (config: model)
+    python main.py train --task regression      # only the regressor   (config: regression.model)
 
-For each task: the same assessment as main.py (tuning on the date-gap folds, F1 threshold from the
+Every saved bundle carries a hash of the config sections that decide the model (src/config.py), so
+`python main.py` can tell whether the saved models still match the config.
+
+For each task: the same assessment as `assess` (tuning on the date-gap folds, F1 threshold from the
 out-of-fold probabilities, hold-out evaluation), then the tuned pipeline is refit on every training
 row and saved with what prediction needs (threshold, log target, model name) to output.*_path.
 
-With model / regression.model = "auto" every model of the task is assessed (as compare_models.py does),
+With model / regression.model = "auto" every model of the task is assessed (as `compare` does),
 the winner is picked by the `selection` rule in config.yaml and only the winner is refit and saved.
 A model name instead pins that model (only it is assessed).
 """
-import argparse
 import time
 from datetime import datetime
+from pathlib import Path
 
-from main import load_config
+from src.config import config_hash
 from src.experiment import assess_classifier, assess_regressor, refit, setup_classification, setup_regression
-from src.results import save_model, save_run, save_scores
+from src.results import load_model, save_model, save_run, save_scores
 from src.selection import select_model
 
 
@@ -53,7 +56,7 @@ def train(task: str, config: dict) -> None:
     pipeline = refit(ctx, result)
 
     bundle = {
-        "task": task, "model": model, "pipeline": pipeline, "trained_at": datetime.now().isoformat(timespec="seconds"),
+        "task": task, "model": model, "config_hash": config_hash(config), "pipeline": pipeline, "trained_at": datetime.now().isoformat(timespec="seconds"),
         "training_rows": len(ctx["X"]), "best_params": result["best_params"], "kept_features": result["kept"],
         "holdout": result["holdout"],
         "threshold": None if regression else result["threshold"],
@@ -73,17 +76,29 @@ def train(task: str, config: dict) -> None:
     print(f"  saved {model} to {path} (refit on all {len(ctx['X'])} rows)")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Train and save the deployed model(s).")
+def add_arguments(parser) -> None:
     parser.add_argument("--task", choices=["classification", "regression", "both"], default="both")
-    parser.add_argument("--config", default="config.yaml")
-    args = parser.parse_args()
-    config = load_config(args.config)
+
+
+def run(args, config: dict) -> None:
+    train_tasks(config, args.task)
+
+
+def train_tasks(config: dict, task: str = "both") -> None:
     start = time.time()
-    for task in (["classification", "regression"] if args.task == "both" else [args.task]):
-        train(task, config)
+    for t in (["classification", "regression"] if task == "both" else [task]):
+        train(t, config)
     print(f"\nTotal run time: {(time.time() - start) / 60:.1f} min")
 
 
-if __name__ == "__main__":
-    main()
+def models_status(config: dict) -> tuple[bool, str]:
+    """(models are up to date, why not): saved models exist and were trained with the current config."""
+    current = config_hash(config)
+    problems = []
+    for task, key in (("classification", "classifier_path"), ("regression", "regressor_path")):
+        path = Path(config["output"][key])
+        if not path.exists():
+            problems.append(f"{task} model missing ({path})")
+        elif load_model(path).get("config_hash") != current:
+            problems.append(f"{task} model was trained with a different config ({path})")
+    return not problems, "; ".join(problems)

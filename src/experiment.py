@@ -6,7 +6,7 @@
                                                 report text and scoreboard row
     refit                                    -> the assessed pipeline refit on every training row
 
-main.py assesses one model, compare_models.py several, train.py assesses the chosen one and saves it.
+`assess` assesses one model, `compare` several, `train` assesses the chosen one and saves it.
 """
 import shutil
 import tempfile

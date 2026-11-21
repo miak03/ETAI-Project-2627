@@ -1,10 +1,10 @@
 """
-Client interface: for one new purchase, will the customer buy again within 90 days, and how much
-will they spend? Uses the saved models (run train.py first; this never retrains).
+client: for one new purchase, will the customer buy again within 90 days, and how much
+will they spend? Uses the saved models (run `train` first; this never retrains).
 
-    python client.py --id 10000006                  # a purchase from test.csv, by its ID
-    python client.py --file new_purchase.csv        # purchase(s) in a CSV with the columns of test.csv
-    python client.py --json '{"customer_id": 519184, "Total Bruto": 582.05, ...}'
+    python main.py client --id 10000006                  # a purchase from test.csv, by its ID
+    python main.py client --file new_purchase.csv        # purchase(s) in a CSV with the columns of test.csv
+    python main.py client --json '{"customer_id": 519184, "Total Bruto": 582.05, ...}'
 
 Columns the purchase doesn't provide are treated as missing (a brand-new customer has no history),
 so the same command works for new and returning customers.
@@ -14,7 +14,6 @@ import json
 
 import pandas as pd
 
-from main import load_config
 from src.data import load_data
 from src.predict import load_models, predict_purchases
 
@@ -31,16 +30,14 @@ def read_purchase(args, config: dict) -> pd.DataFrame:
     return rows.reindex(columns=test.columns)    # missing columns -> NaN, extra columns dropped
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Score one new purchase.")
+def add_arguments(parser) -> None:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--id", type=int, help="ID of a purchase in test.csv")
     source.add_argument("--file", help="CSV with the purchase(s), columns as in test.csv")
     source.add_argument("--json", help="one purchase as a JSON object")
-    parser.add_argument("--config", default="config.yaml")
-    args = parser.parse_args()
-    config = load_config(args.config)
 
+
+def run(args, config: dict) -> None:
     classifier, regressor = load_models(config)
     purchases = read_purchase(args, config)
     pred = predict_purchases(purchases, config, classifier, regressor)
@@ -59,6 +56,3 @@ def main():
         else:
             print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
 
-
-if __name__ == "__main__":
-    main()

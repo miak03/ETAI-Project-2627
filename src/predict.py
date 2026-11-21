@@ -1,4 +1,4 @@
-"""Prediction with the saved models (never trains): shared by predict.py and client.py.
+"""Prediction with the saved models (never trains): shared by the predict and client commands.
 
 Coherence between the two tasks: the regressor was trained only on customers who returned, so it is
 only applied to the purchases the classifier predicts will return; for the others the expected spend
@@ -12,7 +12,7 @@ from src.results import load_model
 
 
 def load_models(config: dict) -> tuple:
-    """(classifier bundle, regressor bundle) saved by train.py."""
+    """(classifier bundle, regressor bundle) saved by `train`."""
     return load_model(config["output"]["classifier_path"]), load_model(config["output"]["regressor_path"])
 
 
