@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so
 
 from src.config import load_config
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
-from src.predict import load_models, predict_purchases, spend_if_returning
+from src.predict import calibrated_probability, load_models, predict_purchases, spend_if_returning
 
 
 st.set_page_config(
@@ -328,7 +328,9 @@ try:
     # regressor's prediction for EVERY row, so the value of a non-returner can be ranked (value-weighted spend).
     predictions["expected_spend_next_90d"] = predictions["spend_if_returning"]
     predictions["spend_if_returning"] = spend_if_returning(purchase, config, regressor)
-    predictions["value_weighted_spend"] = predictions["return_probability"] * predictions["spend_if_returning"]
+    # The value uses the CALIBRATED probability (the decision keeps the raw one); same as the raw one if the model has no calibrator.
+    predictions["calibrated_probability"] = calibrated_probability(classifier, predictions["return_probability"])
+    predictions["value_weighted_spend"] = predictions["calibrated_probability"] * predictions["spend_if_returning"]
 
 except Exception as e:
     st.error("Prediction failed.")
@@ -486,10 +488,10 @@ col4.metric(
 st.metric(
     "Value-weighted spend (purchase level)",
     f"€{purchase_value_weighted:,.2f}",
-    help="Probability of returning x the regressor's spend-if-returning, summed over every purchase.",
+    help="Calibrated probability of returning x the regressor's spend-if-returning, summed over every purchase.",
 )
 st.caption(
-    "Value-weighted spend = return probability x predicted spend if the customer returns (the spend model is applied "
+    "Value-weighted spend = calibrated return probability x predicted spend if the customer returns (the spend model is applied "
     "to every purchase, also the predicted non-returners). It values customers by how likely and how large their "
     "return is, instead of the all-or-nothing decision used by the expected spend."
 )
@@ -564,7 +566,7 @@ else:
     st.metric(
         "Value-weighted spend (customers)",
         f"€{customer_results['value_weighted_spend'].sum():,.2f}",
-        help="Return probability x spend-if-returning of each customer's latest purchase, summed.",
+        help="Calibrated return probability x spend-if-returning of each customer's latest purchase, summed.",
     )
     st.caption(
         "Value-weighted spend = return probability x predicted spend if the customer returns, "
@@ -864,10 +866,11 @@ else:
         if ranking_choice == VALUE_WEIGHTED:
             top_customers = (
                 customer_results.sort_values("value_weighted_spend", ascending=False).head(10)
-                [[customer_column, "return_probability", "spend_if_returning", "value_weighted_spend", "repeat_purchase_90d"]]
+                [[customer_column, "return_probability", "calibrated_probability", "spend_if_returning", "value_weighted_spend", "repeat_purchase_90d"]]
                 .rename(columns={
                     customer_column: "Customer ID",
                     "return_probability": "Return probability",
+                    "calibrated_probability": "Calibrated probability",
                     "spend_if_returning": "Spend if returning",
                     "value_weighted_spend": "Value-weighted spend",
                     "repeat_purchase_90d": "Predicted to return",

@@ -295,6 +295,13 @@ output:
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
 
+# Probability calibration of the classifier (src/calibration.py, reports/CALIBRATION.md). The calibrator is fitted on the
+# out-of-fold probabilities of the date-gap folds (training part) and stored next to the model. It is monotone, so the
+# decision threshold and the Kaggle submission keep using the raw probabilities (calibration did not improve CV F1);
+# the calibrated probability is used where a probability is multiplied: the dashboard's value-weighted spend.
+calibration:
+  method: "isotonic"   # "isotonic", "sigmoid" or null (no calibrator)
+
 # Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
 regression:
   target: "spend_next_90d"

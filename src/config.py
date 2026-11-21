@@ -7,7 +7,7 @@ import yaml
 # Sections that change a trained model. Left out on purpose: `output` (paths and file names),
 # `evaluation` (extra reporting only) and `nested_cv` (an extra estimate, never the deployed model).
 MODEL_SECTIONS = ["data", "test_set", "preprocessing", "feature_engineering", "feature_selection", "cv",
-                  "threshold", "training", "model", "models", "selection", "tuning", "regression"]
+                  "threshold", "training", "calibration", "model", "models", "selection", "tuning", "regression"]
 
 
 def load_config(path: str = "config.yaml") -> dict:

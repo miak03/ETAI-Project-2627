@@ -16,7 +16,7 @@ import pandas as pd
 
 from src.data import load_data
 from src.explain import LOG_SPEND, PROBABILITY, build_explainers, reason_text, reasons, scoring_X, to_probability
-from src.predict import load_models, predict_purchases
+from src.predict import calibrated_probability, load_models, predict_purchases
 
 
 def read_purchase(args, config: dict) -> pd.DataFrame:
@@ -55,6 +55,8 @@ def run(args, config: dict) -> None:
         label = lambda v: "unknown" if pd.isna(v) else int(v)
         print(f"\nPurchase {label(purchase_id)} (customer {label(customer)}, {kind})")
         print(f"  probability of buying again within 90 days: {row['probability']:.1%}")
+        if classifier.get("calibrator") is not None:
+            print(f"  calibrated probability ({classifier['calibration']}): {float(calibrated_probability(classifier, row['probability'])):.1%}")
         print(f"  decision (threshold {classifier['threshold']:.2f}): {'WILL return' if row[target] else 'will NOT return'}")
         if row[target]:
             print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR")

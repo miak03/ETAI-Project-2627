@@ -20,6 +20,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from src.calibration import fit_calibrator
 from src.config import config_hash
 from src.experiment import assess_classifier, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import load_model, save_model, save_run, save_scores
@@ -55,12 +56,15 @@ def train(task: str, config: dict) -> None:
         reports.append(result["report"])
     pipeline = refit(ctx, result)
 
+    calibration = None if regression else config.get("calibration", {}).get("method")
     bundle = {
         "task": task, "model": model, "config_hash": config_hash(config), "pipeline": pipeline, "trained_at": datetime.now().isoformat(timespec="seconds"),
         "training_rows": len(ctx["X"]), "best_params": result["best_params"], "kept_features": kept_features(pipeline),     # read from the REFIT pipeline (the feature selection is refit on all rows)
         "kept_features_assessment": result["kept"],  # what the assessment run (training part only) kept
         "holdout": result["holdout"],
         "threshold": None if regression else result["threshold"],
+        "calibration": calibration,
+        "calibrator": fit_calibrator(calibration, result["oof"], ctx["y_train"]) if calibration else None,   # on the OOF of the training part
         "log_target": result["log_target"] if regression else None,
         "selection_rule": selection["rule"] if selection else f"pinned: {model}",
         "selection_table": selection["table"] if selection else None,

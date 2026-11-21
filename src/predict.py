@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import build_X, load_scoring_data
+from src.calibration import calibrated_probability  # noqa: F401  (re-exported for the dashboard and client)
 from src.results import load_model
 
 
