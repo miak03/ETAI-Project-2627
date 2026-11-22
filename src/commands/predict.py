@@ -1,25 +1,22 @@
 """
-Batch prediction for test.csv with the saved models (run train.py first; this never retrains).
+predict: batch prediction for test.csv with the saved models (run `train` first; this never retrains).
 
-    python predict.py
+    python main.py predict
 
 Writes:
   - results/<prefix>_VersionNN.csv     the Kaggle submission (ID, repeat_purchase_90d), next free version
   - output.spend_predictions           ID, repeat_purchase_90d, spend_next_90d for the predicted returners
 """
-import argparse
-
-from main import load_config
 from src.data import load_data
 from src.predict import load_models, predict_purchases
 from src.results import next_submission_path
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Predict test.csv with the saved models.")
-    parser.add_argument("--config", default="config.yaml")
-    args = parser.parse_args()
-    config = load_config(args.config)
+def add_arguments(parser) -> None:
+    pass
+
+
+def run(args, config: dict) -> None:
     data_config, output = config["data"], config["output"]
     id_col, target, spend = data_config["id_column"], data_config["target"], config["regression"]["target"]
 
@@ -39,6 +36,3 @@ def main():
     print(f"Kaggle submission:  {submission_path}")
     print(f"Spend predictions:  {output['spend_predictions']}")
 
-
-if __name__ == "__main__":
-    main()

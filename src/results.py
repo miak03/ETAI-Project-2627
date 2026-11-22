@@ -20,9 +20,9 @@ def save_model(bundle, path) -> None:
 
 
 def load_model(path):
-    """Load a bundle saved by save_model; a clear error if train.py hasn't been run yet."""
+    """Load a bundle saved by save_model; a clear error if `train` hasn't been run yet."""
     if not Path(path).exists():
-        raise FileNotFoundError(f"{path} not found. Train it first: python train.py --task <task>")
+        raise FileNotFoundError(f"{path} not found. Train it first: python main.py train --task <task>")
     return joblib.load(path)
 
 

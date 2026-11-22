@@ -33,16 +33,26 @@ Data lives in `data/Project_data/`.
 
 ## Project structure
 
-The repository follows the structure of the practical-class pipeline: thin entry scripts that call
-small modules in `src/`, every choice in `config.yaml`, and every run written down.
+The repository has **one entry point**, `main.py`. Its commands are thin wrappers in `src/commands/` around
+small modules in `src/`; every choice is in `config.yaml`, and every run is written down.
 
 | File | What it does |
 |---|---|
-| `main.py` | Assesses **one** model on one task: no-model floor, untuned CV, tuning (+ optional nested CV), tuned CV, F1 threshold, hold-out evaluation. Adds a row to the scoreboard and writes a report. |
-| `compare_models.py` | Runs the same assessment for several models on the same folds, plus a comparison table and a corrected paired t-test against the best one. |
-| `train.py` | Deployment: assesses the chosen model, refits it on all training rows and saves it (`models/`). |
-| `predict.py` | Deployment: loads the saved models (never retrains) and writes the Kaggle submission and the spend predictions for `test.csv`. |
-| `client.py` | Deployment: for one new purchase, the probability and decision of a repeat purchase and the expected spend. |
+| `main.py` | The single entry point: with no command it runs the whole pipeline; commands run single steps (see below). |
+| `config.yaml` | Every setting of the pipeline. |
+| `src/commands/assess.py` | `assess`: **one** model on one task: no-model floor, untuned CV, tuning (+ optional nested CV), tuned CV, F1 threshold, hold-out evaluation. Adds a row to the scoreboard and writes a report. |
+| `src/commands/compare.py` | `compare`: the same assessment for several models on the same folds, plus a comparison table and a corrected paired t-test against the best one. |
+| `src/commands/train.py` | `train`: assesses the chosen model, refits it on all training rows and saves it (`models/`) together with a hash of the config. |
+| `src/commands/predict.py` | `predict`: loads the saved models (never retrains) and writes the Kaggle submission and the spend predictions for `test.csv`. |
+| `src/commands/client.py` | `client`: for one new purchase, the probability and decision of a repeat purchase and the expected spend. |
+| `src/commands/dashboard.py` | `dashboard`: starts Streamlit on `app/dashboard.py`. |
+| `app/dashboard.py` | The commercial dashboard (Streamlit), with the "Why this prediction?" panel and the value-weighted spend. |
+| `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
+| `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
+| `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
+| `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
+| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
+| `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
 | `src/features.py` | Row-wise engineered features from the config, and date features. |
@@ -50,7 +60,7 @@ small modules in `src/`, every choice in `config.yaml`, and every run written do
 | `src/model.py` | Model registry, `VoteSelector` feature selection, customer-weighted / smeared pipelines, `build_pipeline`. |
 | `src/tuning.py` | Optuna tuning and nested cross-validation. |
 | `src/evaluate.py` | Scorers (EUR scorers for the regression), cross-validation with out-of-fold predictions, F1 threshold, hold-out and customer metrics, reports, paired t-test. |
-| `src/experiment.py` | The steps the scripts share: set up a task, assess a model, refit it. |
+| `src/experiment.py` | The steps the commands share: set up a task, assess a model, refit it. |
 | `src/predict.py` | Prediction with the saved models (classification, then spend for the predicted returners). |
 | `src/results.py` | Saving models, run reports, the scoreboard and the versioned submission. |
 | `src/signal.py` | Permutation test of each feature's mutual information with the target (noise detection). |
@@ -74,26 +84,49 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Then, from the repository root (use `python3` on Mac if `python` is not found):
+Then, from the repository root (on Mac use `python3` if `python` is not found; on Windows use `python`, and the
+same commands work in PowerShell and cmd). Quote JSON with `'...'` on Mac and `"...\"..."` on Windows.
+
+**The whole pipeline, one command**
 
 ```bash
-# Experiments
-python main.py --model xgboost                  # assess one classifier (a name; "auto" is only for train.py)
-python main.py --model lightgbm                 # assess another classifier from the config
-python main.py --task regression --model xgboost   # assess one regressor
-python compare_models.py                        # all classifiers, same folds, comparison + paired t-test
-python compare_models.py --task regression      # all regressors
-
-# Deployment
-python train.py                                 # assess all models, pick one by the selection rule, save both (models/); ~9 min
-python predict.py                               # Kaggle submission + spend predictions for test.csv
-python client.py --id 10000006                  # one purchase from test.csv
-python client.py --json "{\"customer_id\": 519184, \"Total Bruto\": 582.05, \"prior_purchase_count\": 122}"
-python client.py --file new_purchase.csv        # purchase(s) with the columns of test.csv
-
-python train.py                                 # (first) the dashboard needs the saved models
-streamlit run dashboard.py                      # commercial dashboard (run python train.py first)
+python main.py            # train if needed, then the batch prediction
+python main.py --retrain  # force the training
 ```
+
+`python main.py` on its own runs everything: if the saved models (`models/classifier.joblib`,
+`models/regressor.joblib`) are missing, or were trained with a different config, it first trains both tasks
+(including the automatic model choice, ~9 min), then writes the Kaggle submission and the spend predictions.
+Otherwise it reuses the saved models and only predicts. It prints clearly whether it **trained** or **reused**
+the models. "A different config" means a different `data`, `test_set`, `preprocessing`, `feature_engineering`,
+`feature_selection`, `cv`, `threshold`, `training`, `model`, `models`, `selection`, `tuning` or `regression`
+section: a hash of these is stored in each saved model and compared on every run. Changing `output` paths,
+`evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
+
+**Single steps** (all accept `--config <file>`)
+
+```bash
+python main.py train                            # assess all models, pick one by the selection rule, save both (models/); ~9 min
+python main.py train --task classification      # only one task (classification | regression | both)
+python main.py predict                          # Kaggle submission + spend predictions for test.csv
+python main.py client --id 10000006             # one purchase from test.csv
+python main.py client --file new_purchase.csv   # purchase(s) with the columns of test.csv
+python main.py client --json '{"customer_id": 519184, "Total Bruto": 582.05, "prior_purchase_count": 122}'
+python main.py compare                          # all classifiers, same folds, comparison + paired t-test
+python main.py compare --task regression        # all regressors
+python main.py compare --models xgboost lightgbm
+python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
+python main.py assess --task regression --model xgboost
+python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
+python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
+python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
+python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
+```
+
+On Windows PowerShell the JSON example is `python main.py client --json '{\"customer_id\": 519184, \"Total Bruto\": 582.05}'`
+(or, in cmd, `--json "{\"customer_id\": 519184, \"Total Bruto\": 582.05}"`).
+
+Tests: `python -m pytest tests` (or `python -m tests.test_vote_selector`).
 
 Outputs:
 - `results/runs.csv` — the scoreboard: one row per assessed model (CV mean/std of the selection metric, untuned score, no-model floor, threshold, hold-out scores, tuned hyperparameters, per-fold scores).
@@ -102,8 +135,21 @@ Outputs:
 - `results/ATI_Group_17_VersionNN.csv` — the Kaggle submission (`ID`, `repeat_purchase_90d`), next free version number.
 - `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return.
 
-The regression model is trained only on customers who actually returned, so `predict.py` and `client.py`
+The regression model is trained only on customers who actually returned, so `predict` and `client`
 apply it only to the purchases the classifier predicts will return (the others get an expected spend of 0).
+
+## Explaining the models
+
+`python main.py explain` explains the **saved** models with SHAP and writes the plots to `reports/explain/` (tracked by git, so the report renders on GitHub) and the tables to `reports/explain/summary.md`; `reports/EXPLAINABILITY.md` is the write-up. Add `--config <file>` as for every command. The settings are in the `explain` block of `config.yaml` (background size, number of features shown, seed, the feature groups).
+
+How to read the plots:
+- **Scale.** SHAP values add up: base value + sum of the SHAP values = the model's output on its native scale. The classifier is explained on the scale where it is additive: **probability** for a random forest (a SHAP value of 0.05 = 5 percentage points), **log-odds** for logistic regression and the boosting models (exp = odds multiplier). Every local plot states the scale, the resulting probability and marks the decision threshold (red dashed line). The regressor is explained on **log1p(spend)**: `exp(SHAP value)` is a multiplicative **factor** on the spend (+0.10 = x1.11), and each case states the predicted spend in EUR.
+- **Base value** `E[f(X)]` is the average output over a random sample of 200 training rows; each bar moves the prediction away from it.
+- **Beeswarm**: one dot per test purchase; colour = feature value (red high, blue low); position = effect on the output.
+- **Groups**: strongly correlated features (rolling windows, prior_* statistics, ...) are summed into six groups defined in `config.yaml` (`explain.groups`, correlation evidence in `summary.md`). Correlated features share the credit, so inside a group read *"in our model the effect is carried by X"*, not *"X matters more than Y"*; compare groups, not single features.
+- **Cross-checks** (permutation importance on the hold-out, linear coefficients, LIME) are for comparison only.
+
+In `python main.py client` the three largest reasons for the decision (and, for a predicted returner, for the spend) are printed with the feature value, the direction and the size of the SHAP contribution. In the dashboard, the customer explorer has a "Why this prediction?" panel (top 5 reasons of the customer's latest purchase) and a **value-weighted spend** column: return probability x the regressor's spend prediction for every row (also the predicted non-returners), summed in the totals and available as a top-10 ranking. The official outputs (`predict`: Kaggle submission and `spend_predictions.csv`) are unchanged.
 
 ## Assessment strategy
 
@@ -112,7 +158,7 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 - Rows are sorted by `purchase_date`. The latest 20% is the internal held-out test.
 - Cross-validation is an expanding window with `cv.n_splits` folds: fold *i* trains on all purchases before `cut_i − cv.gap_days` (98 days) and validates on the period after `cut_i`. A fold never trains on purchases whose 90-day label window overlaps its validation period.
 - The held-out test gets the same gap: the 98 days before it are dropped from the training side.
-- The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `main.py` prints the date range and row count of every fold.
+- The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `assess` prints the date range and row count of every fold.
 - Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (on by default, see below).
 
 ## Cleaning (summary)
@@ -124,7 +170,7 @@ Implemented in `clean_data` and configured in `config.yaml`; rationale in `noteb
 - Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` (`spend_365d` excludes the current purchase); `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
 - Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
 - Missing history values are recovered from exact identities of the same row (`derive_columns`, run last, only fills): `days_since_previous_purchase = tenure − mean gap × (prior purchases − 1)` and the reverse for `prior_mean_gap_days`, `spend_365d = spend_180d` when no purchase fell between 180 and 365 days ago (or `= prior_total_spend` when every prior purchase is in the year), `prior_max_purchase_value = prior_total_spend` with one prior purchase. Each identity holds on every row where it can be checked; it recovers ~500 training and ~70 test values.
-- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` was removed for the same reason (it equals the two discount columns summed).
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` is dropped the same way (see below; also found by the VIF check in `notebooks/w3_cleaning.ipynb`).
 - The ablation in `notebooks/w3_cleaning.ipynb` shows no cleaning rule changes the score beyond fold noise: the rules are kept because they fix values that are wrong, and the recovery step is the best variant for the tree models.
 - `commercial_zone` and `payment_type` are **not** dropped: they are kept as features, and levels unseen in training (21% of test rows are in zones unseen in train) become `"other"`.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
@@ -133,17 +179,27 @@ Implemented in `clean_data` and configured in `config.yaml`; rationale in `noteb
 
 Training is customer-weighted (`training.customer_weighting: true`): each training row gets the weight `1 / (rows of its customer)`, so a few very frequent customers do not dominate the model. Reason: hold-out F1 rises from 0.774 to 0.786 and the customer-weighted ROC-AUC from 0.663 to 0.704.
 
+## Calendar features (cyclical encoding)
+
+The purchase month and the day of the week are circular: December is next to January and Sunday next to Monday, but as the numbers 12 and 1 (or 6 and 0) they look far apart to a model, and for linear models a single number can only express a straight-line effect over the year. With `data.cyclical_dates: true` (default) each is replaced by a pair `purchase_month_sin`, `purchase_month_cos` (angle = 2π · (month − 1) / 12) and `purchase_dayofweek_sin`, `purchase_dayofweek_cos` (2π · weekday / 7), so the two points on the circle are neighbours and a smooth seasonal pattern can be learned with two features. Set it to `false` to get the plain numbers back. The explanations add the SHAP values of a pair and show it as one feature (`purchase_month`, with the month rebuilt from the pair), so the plots and the client output stay readable; the sum is exact because SHAP values are additive.
+
+## Calibration
+
+The random forest is over-confident in the middle of the range (scored 0.65 -> 51% return on the hold-out; Brier 0.1917). `calibration.method` (`isotonic`, `sigmoid` or `null`) stores a `CalibratedClassifierCV`-based calibrator, fitted on the date-gap out-of-fold probabilities of the training part, next to the classifier (hold-out Brier 0.1804 with isotonic). Because it is monotone, calibration does not improve CV F1, so the **decision threshold and the Kaggle submission keep using the raw probabilities**. The calibrated probability feeds the dashboard's value-weighted spend and is shown by `client` and the dashboard, always next to the **calibrated threshold** (the calibrator applied to the raw threshold, stored in the model bundle): "probability 49% (threshold 48%) -> WILL return" is then the same decision as the raw comparison. Isotonic is a step function, so a tiny slope inside the steps (`ProbabilityCalibrator.TIE_BREAK`, 0.01 percentage points at most) keeps the order of the raw probabilities and the comparison exact for every row. Details, reliability plot and before/after numbers: `reports/CALIBRATION.md`; reproduce with `python main.py calibration`.
+
+The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Linha`, Spearman 0.996 with the raw `Total Desc_ Linha`) is dropped through `data.drop_after_features`; the raw columns carry the same information.
+
 ## Final models (automatic selection)
 
-`model` and `regression.model` are `"auto"` in `config.yaml`: `python train.py` tunes and cross-validates **every** model of the task on the same date-gap folds (as `compare_models.py` does), picks the winner with the `selection` rule, then refits and saves only the winner (a model name instead pins that model). With the default rule `one_se` (the one-standard-error rule, Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2009, section 7.10) the chosen model is the simplest one (`selection.complexity_order`, simplest first) whose CV score is at least the best mean minus its standard error (std / sqrt(number of folds)); `one_std` uses the looser cut-off best mean minus one std, and `best` simply takes the highest CV score. A simpler model is preferred when the data cannot tell the models apart, because it is less likely to be overfitted to the folds.
+`model` and `regression.model` are `"auto"` in `config.yaml`: `python main.py train` tunes and cross-validates **every** model of the task on the same date-gap folds (as `compare` does), picks the winner with the `selection` rule, then refits and saves only the winner (a model name instead pins that model). With the default rule `one_se` (the one-standard-error rule, Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2009, section 7.10) the chosen model is the simplest one (`selection.complexity_order`, simplest first) whose CV score is at least the best mean minus its standard error (std / sqrt(number of folds)); `one_std` uses the looser cut-off best mean minus one std, and `best` simply takes the highest CV score. A simpler model is preferred when the data cannot tell the models apart, because it is less likely to be overfitted to the folds.
 
-Because `train.py` now tunes all five models of both tasks, it takes about 9 minutes (measured: 8.8 min on a laptop). The table of scores, the cut-off and the reason for the choice are printed, saved in the run report (`results/`) and stored in the model bundle. Result of the last run: logistic regression (CV ROC-AUC 0.788 ± 0.017) for classification and linear regression (CV RMSE 2207 EUR vs 2104 for the best, XGBoost, whose std is 236) for the spend; on the hold-out linear regression also had the best RMSE (2325 vs 2681 for XGBoost).
+Because `train` now tunes all five models of both tasks, it takes about 9 minutes (measured: 8.8 min on a laptop). The table of scores, the cut-off and the reason for the choice are printed, saved in the run report (`results/`) and stored in the model bundle. Result of the last run: logistic regression (CV ROC-AUC 0.788 ± 0.017) for classification and linear regression (CV RMSE 2207 EUR vs 2104 for the best, XGBoost, whose std is 236) for the spend; on the hold-out linear regression also had the best RMSE (2325 vs 2681 for XGBoost).
 
 ## Nested cross-validation (optional)
 
 The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
 
-Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials`) and run `python main.py --model <name>` (one model) or `python compare_models.py` (several, with the nested vs normal ranking). It does nothing when disabled.
+Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials`) and run `python main.py assess --model <name>` (one model) or `python main.py compare` (several, with the nested vs normal ranking). It does nothing when disabled.
 
 - **How:** for every outer date-gap fold (the normal CV folds), inner date-gap folds (same splitter and `gap_days`) are built from the outer-training rows only; Optuna tunes on them, the best pipeline is refit on the outer-training rows and scored on the outer-validation rows. It uses exactly the same pipeline as the normal run. If an inner fold would have fewer than `min_inner_train_rows` (300) training rows or a single class, fewer inner splits are used for that outer fold (the first, small outer fold may get none and is then scored untuned); this is printed.
 - **Time:** about 260 model fits per model with the default 15 trials and 5 folds, roughly 10–20 minutes in total for the three default models on a laptop (`tuning.n_jobs` runs the tuning folds in parallel; RF / XGBoost / LightGBM already use all cores themselves).
@@ -154,7 +210,14 @@ Switch it on in `config.yaml` (`nested_cv.enabled: true`, with its own `n_trials
 
 ## Evaluation metric
 
-Models are compared and tuned on **ROC-AUC**: it measures ranking quality across every decision threshold, so it does not depend on an arbitrary cut-off, and it is stable with the mild class imbalance (~56% positives). The Kaggle submission, however, is scored on **F1**, so the final decision threshold is not 0.5: it is chosen to maximise F1 on the out-of-fold predictions (`threshold` in `config.yaml`). In short: ROC-AUC picks and tunes the model, F1 sets the threshold that turns its probabilities into the submitted 0/1 labels.
+The pipeline works in two stages, with a different metric in each:
+
+1. **Tuning (Optuna) on ROC-AUC** (`cv.selection_metric`). ROC-AUC is threshold-free, has low variance and measures ranking quality, so it is a stable target to search hyperparameters on; F1 jumps with the cut-off and with a handful of rows, which makes it a noisy objective for 30 trials.
+2. **Model choice and threshold on F1**, the Kaggle metric (`selection.metric: "f1"`, default). Each tuned model gets its F1-optimal threshold from the out-of-fold predictions (`threshold` in `config.yaml`), and is scored by its CV F1 at that threshold. The `one_se` rule then picks the simplest model within one standard error of the best CV F1 (the std of the fold F1 scores). `selection.metric: "roc_auc"` restores the choice by ROC-AUC. The selection table in the run report shows CV ROC-AUC and CV F1 (mean ± std) of every model.
+
+Why two stages: the F1-optimal decision rule for a classifier is a threshold on the predicted probability (Lipton, Elkan & Naryanaswamy, 2014, *Optimal Thresholding of Classifiers to Maximize F1 Measure*, ECML PKDD), so the work splits into learning a good score (ranking quality, best measured by ROC-AUC) and then choosing the cut-off that maximises F1. The final choice between models still uses F1, because it is the score that is submitted and a model with the best ranking is not always the one with the best F1 at its own threshold.
+
+**F1 floor.** About 56% of the purchases return, so always predicting "will return" already scores F1 0.710 in cross-validation (0.753 on the hold-out), and the ROC-AUC of that no-model baseline is 0.5. An F1 only means something relative to this floor: the models gain about 0.04 F1 over it in CV. The floor is reported with every run.
 
 Average precision, F1, balanced accuracy and accuracy are reported alongside for completeness.
 
@@ -170,8 +233,8 @@ Everything is driven by `config.yaml`. The sections:
 | `preprocessing` | imputation strategies, winsorize percentiles (1–99%) |
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
-| `cv` | temporal folds, classification metrics, selection metric (`roc_auc`) |
-| `model` / `models` | the classifier train.py deploys (`auto` or a name), and the list of classifiers (name, class, params) |
+| `cv` | temporal folds, classification metrics, tuning metric (`selection_metric`: `roc_auc`) |
+| `model` / `models` | the classifier `train` deploys (`auto` or a name), and the list of classifiers (name, class, params) |
 | `selection` | the automatic choice: rule (`one_std` / `best`) and the complexity order |
 | `tuning` | Optuna trials, Pipeline cache, per-model search spaces |
 | `threshold` | how the F1 threshold is chosen (all out-of-fold predictions, or the most recent folds) |
@@ -180,7 +243,7 @@ Everything is driven by `config.yaml`. The sections:
 | `regression` | the regressor in use (`regression.model`), the regressors, metrics (`neg_rmse_eur` / `neg_mae_eur` / `r2_eur`), its own preprocessing, feature selection + tuning |
 | `output` | results folder, scoreboard, saved model paths, spend predictions file, submission prefix |
 
-To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule is set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` or `regression.metrics` / `regression.selection_metric`.
+To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule (`one_se`, ...) and the classification choice metric (`metric`: `f1` or `roc_auc`) are set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` (the tuning metric) or `regression.metrics` / `regression.selection_metric`.
 
 ## What to do next
 
