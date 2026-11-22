@@ -73,4 +73,5 @@ def cleaning_report(stats: dict) -> str:
         f"missing values filled from the row: {nonzero(stats['filled_values'])}",
         f"invalid values set to missing (row constraints): {nonzero(stats['invalid_values'])}",
         f"negative values set to missing: {nonzero(stats['negative_values'])}",
+        f"missing values recovered from row identities: {nonzero(stats.get('derived_values', {}))}",
     ])

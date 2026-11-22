@@ -43,6 +43,28 @@ data:
     - "prior_mean_purchase_value"
     - "prior_mean_gap_days"
     - "spend_365d"
+  # Missing values recovered from identities of the same row (train and test, uses only the row; only fills
+  # missing values). Each identity holds exactly on every row where both sides are known (notebooks/w3_cleaning.ipynb).
+  # The history columns are cumulative: tenure = (sum of the gaps between prior purchases) + days since the last one.
+  derive_columns:
+    - column: "days_since_previous_purchase"      # one prior purchase: it was the first one
+      when: "prior_purchase_count == 1"
+      formula: "customer_tenure_days"
+    - column: "days_since_previous_purchase"
+      when: "prior_purchase_count >= 2"
+      formula: "customer_tenure_days - prior_mean_gap_days * (prior_purchase_count - 1)"
+    - column: "prior_mean_gap_days"
+      when: "prior_purchase_count >= 2"
+      formula: "(customer_tenure_days - days_since_previous_purchase) / (prior_purchase_count - 1)"
+    - column: "spend_365d"                         # no purchase between 180 and 365 days ago
+      when: "purchase_count_365d == purchase_count_180d"
+      formula: "spend_180d"
+    - column: "spend_365d"                         # every prior purchase falls in the last year
+      when: "purchase_count_365d == prior_purchase_count"
+      formula: "prior_total_spend"
+    - column: "prior_max_purchase_value"           # one prior purchase: max = total
+      when: "prior_purchase_count == 1"
+      formula: "prior_total_spend"
   # Dropped after feature engineering (the engineered ratios still use them):
   # Total Liquido = Bruto - both discounts, and Total a Pagar = Liquido + Imp_, exactly.
   drop_after_features:
@@ -134,10 +156,8 @@ feature_engineering:
     type: "ratio"
     numerator: ["spend_30d"]
     denominator: ["spend_90d"]
-  - name: "discount_impact"
-    description: "absolute discount (discount rate x gross total)"
-    type: "product"
-    columns: ["discount_rate", "Total Bruto"]
+  # (discount_impact = discount_rate x Total Bruto was removed: it equals Total Desc_ Global + Total Desc_ Linha
+  # exactly, so it repeated two raw columns (infinite VIF; notebooks/w3_cleaning.ipynb).)
 
 feature_selection:
   enabled: true

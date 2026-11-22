@@ -117,13 +117,15 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 
 ## Cleaning (summary)
 
-Implemented in `clean_data` and configured in `config.yaml`; rationale in `notebooks/miguel_eda.ipynb`:
+Implemented in `clean_data` and configured in `config.yaml`; rationale in `notebooks/miguel_eda.ipynb` and `notebooks/w3_cleaning.ipynb` (missingness mechanisms, consistency rules, duplicates, multicollinearity, and an ablation of every rule):
 
 - Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates are all blank rows, as the cleaning report shows). `test.csv` rows are never dropped.
 - `prior_mean_purchase_value` is recomputed as `prior_total_spend / prior_purchase_count` where it is inconsistent (corrupted, 1e9 placeholders or sign-flipped); this uses only the row itself, so it also applies to the test rows.
 - Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` (`spend_365d` excludes the current purchase); `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
 - Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
-- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them).
+- Missing history values are recovered from exact identities of the same row (`derive_columns`, run last, only fills): `days_since_previous_purchase = tenure − mean gap × (prior purchases − 1)` and the reverse for `prior_mean_gap_days`, `spend_365d = spend_180d` when no purchase fell between 180 and 365 days ago (or `= prior_total_spend` when every prior purchase is in the year), `prior_max_purchase_value = prior_total_spend` with one prior purchase. Each identity holds on every row where it can be checked; it recovers ~500 training and ~70 test values.
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` was removed for the same reason (it equals the two discount columns summed).
+- The ablation in `notebooks/w3_cleaning.ipynb` shows no cleaning rule changes the score beyond fold noise: the rules are kept because they fix values that are wrong, and the recovery step is the best variant for the tree models.
 - `commercial_zone` and `payment_type` are **not** dropped: they are kept as features, and levels unseen in training (21% of test rows are in zones unseen in train) become `"other"`.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
 
