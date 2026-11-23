@@ -129,7 +129,9 @@ def f1_threshold(y, prob) -> float:
     y, prob = np.asarray(y), np.asarray(prob)
     valid = ~np.isnan(prob)
     precision, recall, thresholds = precision_recall_curve(y[valid], prob[valid])
-    f1_curve = 2 * precision * recall / (precision + recall)
+    # Where precision and recall are both 0, F1 is 0 (not 0/0 = NaN: np.argmax would return the NaN's position).
+    denominator = precision + recall
+    f1_curve = np.divide(2 * precision * recall, denominator, out=np.zeros_like(denominator), where=denominator > 0)
     return float(thresholds[np.argmax(f1_curve[:-1])])
 
 
