@@ -158,6 +158,7 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 - Rows are sorted by `purchase_date`. The latest 20% is the internal held-out test.
 - Cross-validation is an expanding window with `cv.n_splits` folds: fold *i* trains on all purchases before `cut_i − cv.gap_days` (98 days) and validates on the period after `cut_i`. A fold never trains on purchases whose 90-day label window overlaps its validation period.
 - The held-out test gets the same gap: the 98 days before it are dropped from the training side.
+- Why this design (`notebooks/w4_preprocessing_cv.ipynb`): on the same training part, random stratified and customer-group folds estimate ROC-AUC 0.034-0.036 below the hold-out (they validate on a mix of all years, while the hold-out, like the Kaggle test, is the latest period), the date folds with the 98-day gap come closest (0.011 below), and every design ranks the models the same way. Gaps from 0 to 365 days change the estimate by less than one fold standard deviation; 98 days is kept because it is the train.csv → test.csv gap and covers the 90-day labels. Fitting the preprocessing outside the folds would leak (tiny here, because the target encoder cross-fits); the pipeline fits it inside every fold.
 - The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `assess` prints the date range and row count of every fold.
 - Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (on by default, see below).
 
@@ -230,7 +231,7 @@ Everything is driven by `config.yaml`. The sections:
 | Section | What it sets |
 |---|---|
 | `data` | paths, `target`, `drop_columns`, `non_negative_columns`, the optional `clientes.csv` join |
-| `preprocessing` | imputation strategies, winsorize percentiles (1–99%) |
+| `preprocessing` | encoder (`target` / `onehot` / `ordinal` / `count`) and scaler (`robust` / `standard` / `minmax` / `none`), imputation strategies, rare-level grouping, winsorize percentiles (1–99%); the choice is tested in `notebooks/w4_preprocessing_cv.ipynb` |
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
 | `cv` | temporal folds, classification metrics, tuning metric (`selection_metric`: `roc_auc`) |
