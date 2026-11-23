@@ -196,6 +196,16 @@ The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Lin
 
 Because `train` now tunes all five models of both tasks, it takes about 9 minutes (measured: 8.8 min on a laptop). The table of scores, the cut-off and the reason for the choice are printed, saved in the run report (`results/`) and stored in the model bundle. Result of the last run: logistic regression (CV ROC-AUC 0.788 ± 0.017) for classification and linear regression (CV RMSE 2207 EUR vs 2104 for the best, XGBoost, whose std is 236) for the spend; on the hold-out linear regression also had the best RMSE (2325 vs 2681 for XGBoost).
 
+## Tuning and ensembles: what the evidence says
+
+From `notebooks/w5_w6_tuning_ensembles.ipynb` (same date-gap folds, 30 Optuna trials per model):
+
+- Tuning adds 0.02-0.05 CV ROC-AUC to the tree models (it closes their overfitting gap, train − validation from ~0.22 to 0.02-0.04) and 0.003 to logistic regression. The best trial is found by trial 28 at the latest, and trials 21-30 add at most 0.0013, so 30 trials are enough.
+- Every model's tuning chose `select__min_votes = 1`, the lowest allowed value: the models want more features than the `VoteSelector` keeps by default.
+- Nested CV: the tuned CV score is optimistic by 0.004 (logistic regression) and 0.014 (HistGradientBoosting); the ranking is unchanged.
+- AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`) were tuned and compared too: statistically tied with the five models on CV F1 and weaker on the hold-out, so they are not in the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
+- A random-forest search space following W6 (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
+
 ## Nested cross-validation (optional)
 
 The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
