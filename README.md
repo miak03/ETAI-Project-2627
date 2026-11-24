@@ -206,6 +206,15 @@ From `notebooks/w5_w6_tuning_ensembles.ipynb` (same date-gap folds, 30 Optuna tr
 - AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`) were tuned and compared too: statistically tied with the five models on CV F1 and weaker on the hold-out, so they are not in the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
 - A random-forest search space following W6 (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
 
+## Threshold, metrics and robustness: what the evidence says
+
+From `notebooks/w7_metrics_threshold.ipynb` (tuned models, threshold rules backtested over time: each rule sees only earlier folds and is scored on the next period, then on the hold-out):
+
+- A tuned F1 threshold is worth 0.02-0.05 F1 over a fixed 0.5, more than the difference between any two tuned models. No tuned rule (all folds, last 2 folds, plateau centre, prior shift to the latest rate) is reliably better than the current `threshold.method: all`; the "recent" rules follow the last CV fold, which has the lowest return rate (0.50), and lose on the hold-out (0.60).
+- `class_weight="balanced"` stays (slightly better F1 even with a tuned threshold); tuning on average precision instead of ROC-AUC gives nothing; moving the CV cuts by ±45 days changes the estimates by ≤ 0.008 and not the ranking.
+- Averaging the probabilities of the four strongest tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) ties for the best F1 and is the least sensitive to the threshold rule; it is a candidate for the final model (open group decision: it needs the explanations to cover four members).
+- Under the current rule every candidate predicts 78-80% of the Kaggle test purchases to return.
+
 ## Nested cross-validation (optional)
 
 The normal CV scores a model whose hyperparameters were tuned on those same folds, so it is slightly optimistic. Nested CV estimates the honest score of "tune with Optuna, then refit", per model. It is only an extra evaluation: it does not change how the final model is chosen or trained.
