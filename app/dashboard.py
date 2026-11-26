@@ -1,13 +1,22 @@
 
 """Commercial Intelligence Dashboard.
-Run with: streamlit run dashboard.py
+Run with: python main.py dashboard   (or: streamlit run app/dashboard.py)
 """
 
+import os
+import sys
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
-from main import load_config
-from src.predict import load_models, predict_purchases
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so `src` imports
+
+from src.config import load_config
+from src.calibration import calibrated_threshold, format_probability_pair
+from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
+from src.predict import calibrated_probability, load_models, predict_purchases, spend_if_returning
 
 
 st.set_page_config(
@@ -22,6 +31,49 @@ st.write(
     "Analyze purchase-level return probabilities and predicted "
     "spending, alongside aggregated customer statistics."
 )
+
+
+@st.cache_resource(show_spinner="Preparing the explanations ...")
+def get_explainers(config_path: str):
+    """SHAP explainers of the saved models, built once per session (needs the training data for the background)."""
+    cfg = load_config(config_path)
+    classifier, regressor = load_models(cfg)
+    size, seed = cfg["explain"]["background_size"], cfg["explain"]["seed"]
+    return (ModelExplainer(classifier, background_rows(cfg, "classification", size, seed)),
+            ModelExplainer(regressor, background_rows(cfg, "regression", size, seed)))
+
+
+def show_why_panel(purchase_table, row_index, cfg):
+    """Top 5 SHAP reasons of the return decision for one purchase, as a small bar chart and one sentence."""
+    try:
+        classifier_explainer, _ = get_explainers(os.environ.get("ETAI_CONFIG", "config.yaml"))
+        ex = classifier_explainer.explain(scoring_X(purchase_table.loc[[row_index]], cfg))
+    except Exception as e:
+        st.info(f"The explanation is not available ({e}).")
+        return
+    order = list(reversed(range(len(ex.names))))
+    top = sorted(range(len(ex.names)), key=lambda j: -abs(ex.values[0, j]))[:5]
+    labels = [f"{ex.names[j]} = {ex.raw.iloc[0, j]}" for j in top][::-1]
+    values = [ex.values[0, j] for j in top][::-1]
+    unit = "probability points" if ex.scale == "probability" else f"{ex.scale}"
+    scale = 100 if ex.scale == "probability" else 1
+    fig, ax = plt.subplots(figsize=(6, 2.4))
+    ax.barh(labels, [v * scale for v in values], color=["#d6336c" if v > 0 else "#1c7ed6" for v in values])
+    ax.axvline(0, color="grey", lw=0.8)
+    ax.set_xlabel(f"effect on the return decision ({unit}); right = towards returning")
+    ax.tick_params(labelsize=7)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+    average = float(to_probability(ex.base[0], ex.scale))
+    classifier = classifier_explainer.bundle
+    raw_p = float(to_probability(ex.output[0], ex.scale))
+    p, t = format_probability_pair(float(calibrated_probability(classifier, raw_p)), calibrated_threshold(classifier))
+    verdict = "will return" if raw_p >= classifier["threshold"] else "will not return"
+    at = " (right at the threshold: at or above counts as returning)" if p == t else ""
+    st.write(f"Probability of returning: {p} (threshold {t}) -> {verdict}{at}. The bars explain the raw model score "
+             f"({raw_p:.1%} against the raw threshold {classifier['threshold']:.1%}; the average purchase scores {average:.1%}), "
+             "which makes the decision. " + sentence(ex, 0, "classification"))
 
 
 # --------------------------------------------------
@@ -196,7 +248,7 @@ if uploaded is None:
 
 try:
     purchase = pd.read_csv(uploaded)
-    config = load_config()
+    config = load_config(os.environ.get("ETAI_CONFIG", "config.yaml"))
     reference = pd.read_csv("data/Project_data/test.csv")
 
 except Exception as e:
@@ -279,7 +331,14 @@ try:
             config["regression"]["target"]: "spend_if_returning",
         }
     )
+    # Expected spend keeps the official output (0 for the predicted non-returners); spend_if_returning is the
+    # regressor's prediction for EVERY row, so the value of a non-returner can be ranked (value-weighted spend).
     predictions["expected_spend_next_90d"] = predictions["spend_if_returning"]
+    predictions["spend_if_returning"] = spend_if_returning(purchase, config, regressor)
+    # The value uses the CALIBRATED probability (the decision keeps the raw one); same as the raw one if the model has no calibrator.
+    predictions["calibrated_probability"] = calibrated_probability(classifier, predictions["return_probability"])
+    predictions["calibrated_threshold"] = calibrated_threshold(classifier)     # the decision threshold on the calibrated scale
+    predictions["value_weighted_spend"] = predictions["calibrated_probability"] * predictions["spend_if_returning"]
 
 except Exception as e:
     st.error("Prediction failed.")
@@ -320,6 +379,7 @@ required_prediction_columns = [
     "repeat_purchase_90d",
     "spend_if_returning",
     "expected_spend_next_90d",
+    "value_weighted_spend",
 ]
 
 missing_predictions = [
@@ -412,6 +472,8 @@ purchase_expected_spend = (
     purchase_results["expected_spend_next_90d"].sum()
 )
 
+purchase_value_weighted = purchase_results["value_weighted_spend"].sum()
+
 col1, col2, col3, col4 = st.columns(4)
 
 col1.metric("Purchases scored", f"{total_purchases:,}")
@@ -429,6 +491,17 @@ col3.metric(
 col4.metric(
     "Sum of purchase-level expected spend",
     f"€{purchase_expected_spend:,.2f}",
+)
+
+st.metric(
+    "Value-weighted spend (purchase level)",
+    f"€{purchase_value_weighted:,.2f}",
+    help="Calibrated probability of returning x the regressor's spend-if-returning, summed over every purchase.",
+)
+st.caption(
+    "Value-weighted spend = calibrated return probability x predicted spend if the customer returns (the spend model is applied "
+    "to every purchase, also the predicted non-returners). It values customers by how likely and how large their "
+    "return is, instead of the all-or-nothing decision used by the expected spend."
 )
 
 st.caption(
@@ -496,6 +569,16 @@ else:
     col4.metric(
         "Expected spend across customers",
         f"€{customer_expected_spend:,.2f}",
+    )
+
+    st.metric(
+        "Value-weighted spend (customers)",
+        f"€{customer_results['value_weighted_spend'].sum():,.2f}",
+        help="Calibrated return probability x spend-if-returning of each customer's latest purchase, summed.",
+    )
+    st.caption(
+        "Value-weighted spend = return probability x predicted spend if the customer returns, "
+        "summed over customers (latest purchase of each)."
     )
 
     st.caption(
@@ -693,9 +776,20 @@ else:
 
                     col1, col2, col3 = st.columns(3)
 
+                    shown_p, shown_t = format_probability_pair(
+                        latest_prediction["calibrated_probability"], latest_prediction["calibrated_threshold"]
+                    )
                     col1.metric(
-                        "Return probability",
-                        f"{latest_prediction['return_probability']:.1%}",
+                        "Return probability (calibrated)",
+                        shown_p,
+                        help=f"Decision threshold on the same scale: {shown_t}. The decision is taken on the raw "
+                             f"score ({latest_prediction['return_probability']:.1%}, raw threshold {classifier['threshold']:.1%}); "
+                             "the calibrated pair gives the same answer.",
+                    )
+                    col1.caption(
+                        f"threshold {shown_t} -> "
+                        + ("WILL return" if latest_prediction["repeat_purchase_90d"] else "will NOT return")
+                        + (" (right at the threshold)" if shown_p == shown_t else "")
                     )
 
                     col2.metric(
@@ -707,6 +801,9 @@ else:
                         "Expected spend",
                         f"€{latest_prediction['expected_spend_next_90d']:,.2f}",
                     )
+
+                    st.markdown("#### Why this prediction?")
+                    show_why_panel(purchase, latest_prediction.name, config)
 
                 else:
                     st.info(
@@ -770,7 +867,9 @@ else:
         st.divider()
         st.subheader("Top 10 customers")
 
+        VALUE_WEIGHTED = "Value-weighted spend (predicted)"
         ranking_options = {
+            VALUE_WEIGHTED: None,
             "Total historical spend": "total_historical_spend",
             "Number of purchases": "total_purchases",
             "Average purchase value": "average_purchase_value",
@@ -783,37 +882,57 @@ else:
 
         ranking_column = ranking_options[ranking_choice]
 
-        top_customers = (
-            customer_history
-            .sort_values(
-                ranking_column,
-                ascending=False,
+        if ranking_choice == VALUE_WEIGHTED:
+            top_customers = (
+                customer_results.sort_values("value_weighted_spend", ascending=False).head(10)
+                [[customer_column, "return_probability", "calibrated_probability", "spend_if_returning", "value_weighted_spend", "repeat_purchase_90d"]]
+                .rename(columns={
+                    customer_column: "Customer ID",
+                    "return_probability": "Return probability",
+                    "calibrated_probability": "Calibrated probability",
+                    "spend_if_returning": "Spend if returning",
+                    "value_weighted_spend": "Value-weighted spend",
+                    "repeat_purchase_90d": "Predicted to return",
+                })
             )
-            .head(10)
-            .copy()
-        )
+            st.dataframe(top_customers, use_container_width=True, hide_index=True)
+            st.caption(
+                "Value-weighted spend = return probability x predicted spend if the customer returns, from the "
+                "customer's latest uploaded purchase. This ranking is a model prediction. A customer is predicted to return when the "
+                f"calibrated probability reaches the calibrated decision threshold ({calibrated_threshold(classifier):.1%})."
+            )
+        else:
+            top_customers = (
+                customer_history
+                .sort_values(
+                    ranking_column,
+                    ascending=False,
+                )
+                .head(10)
+                .copy()
+            )
 
-        top_customers = top_customers.rename(
-            columns={
-                customer_column: "Customer ID",
-                "total_purchases": "Number of purchases",
-                "total_historical_spend": "Total historical spend",
-                "average_purchase_value": "Average purchase value",
-                "first_purchase": "First purchase",
-                "last_purchase": "Last purchase",
-            }
-        )
+            top_customers = top_customers.rename(
+                columns={
+                    customer_column: "Customer ID",
+                    "total_purchases": "Number of purchases",
+                    "total_historical_spend": "Total historical spend",
+                    "average_purchase_value": "Average purchase value",
+                    "first_purchase": "First purchase",
+                    "last_purchase": "Last purchase",
+                }
+            )
 
-        st.dataframe(
-            top_customers,
-            use_container_width=True,
-            hide_index=True,
-        )
+            st.dataframe(
+                top_customers,
+                use_container_width=True,
+                hide_index=True,
+            )
 
-        st.caption(
-            "Rankings are calculated from the actual purchase "
-            "records in the uploaded file, not model predictions."
-        )
+            st.caption(
+                "Rankings are calculated from the actual purchase "
+                "records in the uploaded file, not model predictions."
+            )
 
 
 # --------------------------------------------------

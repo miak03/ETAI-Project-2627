@@ -6,34 +6,34 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 ## Current status (summary)
 
-- ✅ Repo scaffold in the practical-class structure: `main.py` (one model) + `compare_models.py` + `train.py` / `predict.py` / `client.py`, `src/` modules, scoreboard `results/runs.csv` and per-run reports.
+- ✅ Repo scaffold in the practical-class structure: a single entry point `main.py` (no command = the whole pipeline; commands `train`, `predict`, `client`, `compare`, `assess`, `experiment`, `explain`, `dashboard`), logic in `src/commands/` and `src/`, dashboard in `app/`, scoreboard `results/runs.csv` and per-run reports.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
 - ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
-- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`dashboard.py`, run `python train.py` first); ⬜ explainability (Phase 5), packaging (Phase 6).
+- ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`app/dashboard.py`, `python main.py dashboard`; run `python main.py` first); 🟡 explainability (Phase 5: SHAP + cross-checks done, report text is a draft), ⬜ packaging (Phase 6).
 
 ## Phase 0 — Repo setup
 - ✅ Confirm the GitHub repo structure (`src/` modules + `data/` + `config.yaml` in place).
 - ✅ `config.yaml` with every choice — `data`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `models`, `tuning`, `output`.
-- 🟡 `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; also `matplotlib`, `streamlit`, `pytest`; still missing `shap` (Phase 5).
+- ✅ `requirements.txt` — has `scikit-learn`, `optuna`, `xgboost`, `lightgbm`; also `matplotlib`, `streamlit`, `pytest`; `shap` and `lime` (Phase 5) added.
 - ✅ Model-assessment strategy — temporal with a 98-day gap (`src/splits.py`, `cv.gap_days`): rows sorted by `purchase_date`, latest 20% held out, expanding-window CV; folds and holdout never train on the 98 days before their validation period; same folds for tuning and out-of-fold predictions.
 
 ## Phase 1 — Exploration & cleaning (3 points)
 - ✅ EDA: distributions, missing values, duplicates, invalid values, outliers — `notebooks/miguel_eda.ipynb`.
-- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives); drops `random_noise`, `Total Liquido`, `Total a Pagar` (`commercial_zone` and `payment_type` are kept, unseen levels → `"other"`); categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
+- ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives, recovers missing history values from row identities — `derive_columns`); drops `random_noise`, `Total Liquido`, `Total a Pagar` (`commercial_zone` and `payment_type` are kept, unseen levels → `"other"`); categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
 - ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
 - ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, on).
-- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2.
+- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2 and `notebooks/w3_cleaning.ipynb` (verdict table + ablation).
 - ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
 - ✅ Leak-safe preprocessing inside the pipeline (`src/model.py`): median/most-frequent impute, winsorize (1–99%), `RobustScaler`, `TargetEncoder`.
-- ✅ Feature engineering — 13 row-wise features in `config.yaml` (`src/features.py`).
+- ✅ Feature engineering — 13 row-wise features in `config.yaml` (`src/features.py`; `discount_impact` is dropped after feature engineering, it duplicates the discount columns).
 - ✅ Feature selection — `VoteSelector` (RF + GradientBoosting + L1-LR vote) inside the pipeline.
 - ✅ ≥ 5 algorithms compared under the same CV — LogisticRegression, RandomForest, HistGradientBoosting, XGBoost, LightGBM.
 - ✅ Hyperparameter tuning — Optuna (TPE), search spaces per model in `config.yaml`.
 - ✅ Metric chosen and justified — ROC-AUC (see README §Evaluation metric) ; scores of every run are in `results/runs.csv` and the README (final model: logistic regression).
-- ✅ Kaggle submission — `main.py` writes the versioned `ATI_Group_17_VersionNN.csv`.
+- ✅ Kaggle submission — `python main.py predict` writes the versioned `ATI_Group_17_VersionNN.csv`.
 
 ## Phase 3 — Regression pipeline (`spend_next_90d`) — 4 points
 - ✅ Explore the target — only returners have spend; 3,425 training rows; right-skewed (skew 3.04) → `log1p` target.
@@ -43,13 +43,19 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Evaluate on the test set — RMSE/MAE/R² in EUR (custom scorers). Scores: see the README and the run reports in `results/` (final model: linear regression).
 
 ## Phase 4 — Deployment — 2 points
-- ✅ One pipeline per task that runs entirely from the terminal, without editing code (`train.py`, `predict.py`):
+- ✅ One pipeline per task that runs entirely from the terminal, without editing code (`python main.py` runs everything; `train`, `predict` as separate commands):
+  - **One command**: `python main.py` trains only if the saved models are missing or were trained with a different config (config hash stored in the model), then predicts; `--retrain` forces the training.
   - **Train**: raw data → saved model (predicting never retrains).
   - **Batch predict** `test.csv`: write the Kaggle submission (`ID`, `repeat_purchase_90d`) **and** the spend predictions (`ID`, `repeat_purchase_90d`, `spend_next_90d`) for the rows predicted to return.
-- 🟡 Client interface (`client.py`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
+- 🟡 Client interface (`python main.py client`): for a new purchase, the repeat-purchase probability + decision **and** the expected spend. Works by test ID, CSV or JSON; still to do: build the history features of a returning customer from their past purchases instead of asking for them.
 
 ## Phase 5 — Explainability + open-ended section — 3 points
-- ⬜ SHAP/LIME on both models: global **and** per-customer explanations.
+- ✅ SHAP on both saved models, global **and** per-customer (`python main.py explain`; `src/explain.py`, `src/explain_report.py`): bar, beeswarm, dependence, grouped view (groups in `config.yaml`, correlation evidence), 13 local waterfall cases (7 from test.csv incl. the retention opportunity and the same customer at two purchases, hold-out false positive / negative, 3 regression cases). Native scales: probability / log-odds for the classifier, log1p(spend) with factors for the regressor; additivity tested (`tests/test_explain.py`). Plots and summary in `reports/explain/`.
+- ✅ Cross-checks (comparison only): permutation importance on the hold-out vs SHAP (Spearman), linear-regression coefficients vs SHAP, LIME vs SHAP on the same cases.
+- ✅ Calibration (`calibration` config, `python main.py calibration`, `reports/CALIBRATION.md`): reliability plot, Brier 0.1917 -> 0.1804 (isotonic); decision and submission stay on the raw probabilities, value-weighted spend uses the calibrated one.
+- ✅ Review fixes: redundant `discount_impact` dropped, cyclical month / weekday (`data.cyclical_dates`), saved bundle records the features of the refit pipeline.
+- ✅ Explanations in the client (top 3 reasons for the decision and the spend) and in the dashboard ("Why this prediction?" panel, value-weighted spend).
+- 🟡 `reports/EXPLAINABILITY.md` — results and a DRAFT business interpretation; the team still has to decide what goes into the report and rewrite the interpretation.
 - ⬜ Open-ended section (makes the project stand out): commercial dashboard, full UI, error analysis, ablation, temporal stability, calibration, spend uncertainty, …
 
 ## Phase 6 — Package & submit

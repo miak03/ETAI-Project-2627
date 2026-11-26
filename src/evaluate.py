@@ -129,7 +129,9 @@ def f1_threshold(y, prob) -> float:
     y, prob = np.asarray(y), np.asarray(prob)
     valid = ~np.isnan(prob)
     precision, recall, thresholds = precision_recall_curve(y[valid], prob[valid])
-    f1_curve = 2 * precision * recall / (precision + recall)
+    # Where precision and recall are both 0, F1 is 0 (not 0/0 = NaN: np.argmax would return the NaN's position).
+    denominator = precision + recall
+    f1_curve = np.divide(2 * precision * recall, denominator, out=np.zeros_like(denominator), where=denominator > 0)
     return float(thresholds[np.argmax(f1_curve[:-1])])
 
 
@@ -145,6 +147,17 @@ def choose_threshold(y, oof, cv, threshold_config: dict) -> dict:
         out["recent"] = f1_threshold(y[recent], np.asarray(oof)[recent])
     out["used"] = out.get(threshold_config.get("method", "all"), out["all"])
     return out
+
+
+def fold_f1_at_threshold(y, oof, cv, threshold: float) -> np.ndarray:
+    """F1 of every validation fold when its out-of-fold probabilities are cut at one `threshold`.
+
+    The threshold is the F1-optimal one of the whole out-of-fold set (the one the deployed model uses),
+    so these scores are what the model choice on F1 compares. Rows no fold validates are not scored.
+    """
+    y, oof = np.asarray(y), np.asarray(oof)
+    folds = cv if isinstance(cv, list) else [(tr, va) for tr, va in cv.split(y)]
+    return np.array([f1_score(y[va], (oof[va] >= threshold).astype(int)) for _, va in folds])
 
 
 def classification_metrics(y, prob, threshold: float) -> dict:

@@ -11,7 +11,9 @@ from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import RobustScaler, TargetEncoder
+from sklearn.preprocessing import (
+    MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler, TargetEncoder,
+)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -81,6 +83,20 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
         stats["negative_values"][col] = int((df[col] < 0).sum())
         df.loc[df[col] < 0, col] = np.nan
 
+    # Recover missing values that are fully determined by other columns of the same row (identities that
+    # hold exactly on every row where both sides are known; checked in notebooks/w3_cleaning.ipynb). Runs
+    # last, so values the rules above set to missing can be recovered too. Only fills, never overwrites.
+    stats["derived_values"] = {}
+    for rule in data_config.get("derive_columns", []):
+        col = rule["column"]
+        target = df[col].isna()
+        if rule.get("when"):
+            target &= df.eval(rule["when"]).fillna(False).astype(bool)
+        value = df.eval(rule["formula"])
+        target &= value.notna()
+        stats["derived_values"][col] = stats["derived_values"].get(col, 0) + int(target.sum())
+        df.loc[target, col] = value[target]
+
     return df
 
 
@@ -128,22 +144,53 @@ class RareLevelGrouper(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
         return out
 
 
-def build_preprocessor(preprocessing_config: dict, target_type: str = "binary") -> ColumnTransformer:
-    """Numeric: impute + winsorize + robust scale. Categorical: impute + (group rare levels) + target encode.
+class CountEncoder(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
+    """Replace each category by its share of the training rows (unseen categories -> 0)."""
 
-    The column lists come from `preprocessing_config["numeric_features"]` / `["categorical_features"]`.
-    `target_type` is "binary" (classification) or "continuous" (regression): it picks the TargetEncoder
-    mode and its internal cross-fitting splitter (StratifiedKFold vs KFold).
+    def fit(self, X, y=None):
+        frame = pd.DataFrame(X)
+        self.shares_ = [frame[c].value_counts(normalize=True).to_dict() for c in frame]
+        self.n_features_in_ = frame.shape[1]
+        return self
+
+    def transform(self, X):
+        frame = pd.DataFrame(X)
+        return np.column_stack([frame[c].map(self.shares_[i]).fillna(0.0).to_numpy(dtype=float)
+                                for i, c in enumerate(frame)])
+
+
+# Scalers and encoders by name (config.yaml -> preprocessing.scaler / preprocessing.encoder), as in the practical
+# pipeline. The choice was tested on the date-gap folds in notebooks/w4_preprocessing_cv.ipynb.
+_SCALERS = {"none": lambda: "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
+_ENCODERS = {
+    "onehot": lambda target_type, cv: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+    "ordinal": lambda target_type, cv: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
+    "count": lambda target_type, cv: CountEncoder(),
+    "target": lambda target_type, cv: TargetEncoder(target_type=target_type, cv=cv),
+}
+
+
+def build_preprocessor(preprocessing_config: dict, target_type: str = "binary") -> ColumnTransformer:
+    """Numeric: impute + winsorize + scale. Categorical: impute + (group rare levels) + encode.
+
+    The column lists come from `preprocessing_config["numeric_features"]` / `["categorical_features"]`; the
+    scaler and encoder are chosen by name (`scaler`: none / standard / minmax / robust, default robust;
+    `encoder`: onehot / ordinal / count / target, default target). `target_type` is "binary" (classification)
+    or "continuous" (regression): it picks the TargetEncoder mode and its internal cross-fitting splitter.
     """
     seed = preprocessing_config.get("random_state", 42)
     cv = StratifiedKFold(5, shuffle=True, random_state=seed) if target_type == "binary" \
         else KFold(5, shuffle=True, random_state=seed)
+    scaler_name, encoder_name = preprocessing_config.get("scaler", "robust"), preprocessing_config.get("encoder", "target")
+    if scaler_name not in _SCALERS or encoder_name not in _ENCODERS:
+        raise ValueError(f"preprocessing.scaler must be one of {list(_SCALERS)} and preprocessing.encoder one of "
+                         f"{list(_ENCODERS)} (got {scaler_name!r}, {encoder_name!r})")
 
     numeric_pipeline = Pipeline([
         ("impute", SimpleImputer(strategy=preprocessing_config.get("numeric_strategy", "median"))),
         ("clip", ClipOutliers(lower=preprocessing_config.get("outlier_lower", 0.0),
                               upper=preprocessing_config.get("outlier_upper", 1.0))),
-        ("scale", RobustScaler()),
+        ("scale", _SCALERS[scaler_name]()),
     ])
 
     # "constant" imputes missing categories as their own level (categorical_fill_value).
@@ -153,7 +200,7 @@ def build_preprocessor(preprocessing_config: dict, target_type: str = "binary") 
     ))]
     if preprocessing_config.get("min_level_count"):
         categorical_steps.append(("group", RareLevelGrouper(min_count=preprocessing_config["min_level_count"])))
-    categorical_steps.append(("encode", TargetEncoder(target_type=target_type, cv=cv)))
+    categorical_steps.append(("encode", _ENCODERS[encoder_name](target_type, cv)))
 
     return ColumnTransformer([
         ("numeric", numeric_pipeline, preprocessing_config["numeric_features"]),

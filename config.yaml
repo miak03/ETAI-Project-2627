@@ -6,6 +6,9 @@ data:
   target: "repeat_purchase_90d"
   id_column: "ID"
   customer_column: "customer_id"
+  # Encode the purchase month and day of week as sin / cos pairs on a circle (December next to January) instead of
+  # one number 1..12 / 0..6. Off = the plain numbers.
+  cyclical_dates: true
   # Training data only: drop exact duplicate rows (identical in every column except the ID).
   drop_duplicates: true
   # Keep IDs and future targets out of the model features.
@@ -43,11 +46,37 @@ data:
     - "prior_mean_purchase_value"
     - "prior_mean_gap_days"
     - "spend_365d"
+  # Missing values recovered from identities of the same row (train and test, uses only the row; only fills
+  # missing values). Each identity holds exactly on every row where both sides are known (notebooks/w3_cleaning.ipynb).
+  # The history columns are cumulative: tenure = (sum of the gaps between prior purchases) + days since the last one.
+  derive_columns:
+    - column: "days_since_previous_purchase"      # one prior purchase: it was the first one
+      when: "prior_purchase_count == 1"
+      formula: "customer_tenure_days"
+    - column: "days_since_previous_purchase"
+      when: "prior_purchase_count >= 2"
+      formula: "customer_tenure_days - prior_mean_gap_days * (prior_purchase_count - 1)"
+    - column: "prior_mean_gap_days"
+      when: "prior_purchase_count >= 2"
+      formula: "(customer_tenure_days - days_since_previous_purchase) / (prior_purchase_count - 1)"
+    - column: "spend_365d"                         # no purchase between 180 and 365 days ago
+      when: "purchase_count_365d == purchase_count_180d"
+      formula: "spend_180d"
+    - column: "spend_365d"                         # every prior purchase falls in the last year
+      when: "purchase_count_365d == prior_purchase_count"
+      formula: "prior_total_spend"
+    - column: "prior_max_purchase_value"           # one prior purchase: max = total
+      when: "prior_purchase_count == 1"
+      formula: "prior_total_spend"
   # Dropped after feature engineering (the engineered ratios still use them):
   # Total Liquido = Bruto - both discounts, and Total a Pagar = Liquido + Imp_, exactly.
+  # discount_impact = discount_rate x Total Bruto = Total Desc_ Global + Total Desc_ Linha exactly. Global is
+  # non-zero in only 110 of 6469 rows, so it equals the raw Total Desc_ Linha elsewhere (Spearman 0.996); the raw
+  # columns already carry everything it adds, and no other engineered feature uses it, so the engineered copy goes.
   drop_after_features:
     - "Total Liquido"
     - "Total a Pagar"
+    - "discount_impact"
   # Optional extra table, joined on join_key (numeric vs categorical auto-detected).
   join_path: "data/Project_data/clientes.csv"
   join_key: "customer_id"
@@ -61,6 +90,11 @@ test_set:
   random_state: 42
 
 preprocessing:
+  # Encoder for the categoricals (target / onehot / ordinal / count) and scaler for the numerics (robust / standard /
+  # minmax / none). target + robust is within noise of the best pair on the date-gap folds, no scaling is clearly worse
+  # for logistic regression, and trees don't depend on either (notebooks/w4_preprocessing_cv.ipynb).
+  encoder: "target"
+  scaler: "robust"
   numeric_strategy: "median"
   # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
   categorical_strategy: "constant"
@@ -176,9 +210,9 @@ evaluation:
   # Also report the scores weighted by 1 / (rows of the customer) and without the N biggest customers.
   top_customers: 10
 
-# The classifier train.py deploys: "auto" = train.py assesses every model below and picks one with `selection`;
-# a model name pins that model. main.py needs a name (--model or here); compare_models.py assesses all of them.
-# Override for one run with: python main.py --model <name>
+# The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
+# a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
+# Assess one model with: python main.py assess --model <name>
 model: "auto"
 
 models:
@@ -213,9 +247,10 @@ models:
       n_jobs: -1
       verbosity: -1
 
-# How train.py picks the final model when model / regression.model is "auto". Every model is tuned and
+# How `train` picks the final model when model / regression.model is "auto". Every model is tuned and
 # cross-validated on the same date-gap folds; the selection metric is cv.selection_metric / regression.selection_metric.
 selection:
+  metric: "f1"          # classification only: "f1" = CV F1 at each model's own out-of-fold F1-optimal threshold (the Kaggle metric); "roc_auc" = CV ROC-AUC. Tuning (Optuna) always optimises cv.selection_metric (ROC-AUC).
   rule: "one_se"         # "best" = highest CV score; "one_se" = simplest model within one standard error of the
                          # best (cut-off = best mean - std / sqrt(n_folds); Hastie, Tibshirani & Friedman, The
                          # Elements of Statistical Learning, 2009, sec. 7.10); "one_std" = cut-off best mean - std
@@ -271,26 +306,33 @@ tuning:
 nested_cv:
   enabled: false
   n_trials: 15   # the full run used 15 (30 would not fit the time budget: ~34 min for the classification at 15)
-  # Runs for every classifier main.py / compare_models.py assesses (choose them with --model / --models).
+  # Runs for every classifier `assess` / `compare` assesses (choose them with --model / --models).
   # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
   min_inner_train_rows: 300
 
 output:
   results_dir: "results"
-  # One row per assessed model (main.py / compare_models.py / train.py), appended run after run.
+  # One row per assessed model (assess / compare / train), appended run after run.
   scoreboard: "results/runs.csv"
-  # train.py saves the deployed models here; predict.py and client.py only load them (never retrain).
+  # `train` saves the deployed models here; `predict` and `client` only load them (never retrain).
   classifier_path: "models/classifier.joblib"
   regressor_path: "models/regressor.joblib"
-  # predict.py: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
+  # `predict`: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
   spend_predictions: "results/spend_predictions.csv"
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
 
+# Probability calibration of the classifier (src/calibration.py, reports/CALIBRATION.md). The calibrator is fitted on the
+# out-of-fold probabilities of the date-gap folds (training part) and stored next to the model. It is monotone, so the
+# decision threshold and the Kaggle submission keep using the raw probabilities (calibration did not improve CV F1);
+# the calibrated probability is used where a probability is multiplied: the dashboard's value-weighted spend.
+calibration:
+  method: "isotonic"   # "isotonic", "sigmoid" or null (no calibrator)
+
 # Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
 regression:
   target: "spend_next_90d"
-  # The regressor train.py deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
+  # The regressor `train` deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
   # training spend, same folds) is reported with every run.
   model: "auto"
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
@@ -357,3 +399,74 @@ regression:
         model__min_child_samples: {type: int, low: 5, high: 200, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
+
+# `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
+explain:
+  background_size: 200      # random training rows SHAP averages over (the "typical customer" reference)
+  n_top: 15                # features shown in the bar / beeswarm plots
+  seed: 42                 # background sample, permutation importance, LIME
+  permutation_repeats: 10  # shuffles per feature for the permutation-importance cross-check
+  lime_samples: 3000       # perturbed rows per LIME explanation (cross-check only)
+  # Correlated features are summed into groups for the grouped view (each engineered feature goes to the
+  # group of its inputs). The correlation evidence is printed in the explain report. A feature in no group
+  # is shown as "other".
+  groups:
+    recent_activity:       # rolling windows (30/90/180/365 days) overlap, so they are strongly correlated
+      - purchase_count_30d
+      - purchase_count_90d
+      - purchase_count_180d
+      - purchase_count_365d
+      - spend_30d
+      - spend_90d
+      - spend_180d
+      - spend_365d
+      - avg_recent_order_value   # spend_90d / purchase_count_90d
+      - spend_momentum           # spend_30d / spend_90d
+      - recent_activity_ratio    # purchase_count_30d / purchase_count_90d
+    purchase_history:      # everything accumulated before this purchase
+      - prior_purchase_count
+      - prior_total_spend
+      - prior_mean_purchase_value
+      - prior_std_purchase_value
+      - prior_min_purchase_value
+      - prior_max_purchase_value
+      - new_customer             # prior_purchase_count == 0
+    timing:                # when and how regularly the customer buys
+      - days_since_previous_purchase
+      - customer_tenure_days
+      - prior_mean_gap_days
+      - prior_std_gap_days
+      - gap_regularity           # prior_std_gap_days / prior_mean_gap_days
+      - recency_ratio            # days_since_previous_purchase / customer_tenure_days
+      - purchase_frequency       # prior_purchase_count / customer_tenure_days
+      - purchase_dayofweek       # (the plain numbers when data.cyclical_dates is off)
+      - purchase_month
+      - purchase_dayofweek_sin
+      - purchase_dayofweek_cos
+      - purchase_month_sin
+      - purchase_month_cos
+    this_purchase:         # the basket of the purchase being scored
+      - Total Bruto
+      - Total Imp_
+      - Total Portes
+      - Total Desc_ Global
+      - Total Desc_ Linha
+      - Custo
+      - N_ Detalhes
+      - invoice_count_current_purchase
+      - discount_rate
+      - tax_rate
+      - shipping_rate
+      - cost_ratio
+      - avg_item_value
+    customer_table:        # columns joined from clientes.csv
+      - customer_since_year
+      - commercial_region
+      - island
+    purchase_context:      # categorical context of the purchase
+      - payment_type
+      - salesperson
+      - commercial_zone
+      - transport_method
+      - warehouse
+      - document_series
