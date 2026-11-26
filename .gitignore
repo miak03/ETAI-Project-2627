@@ -19,3 +19,6 @@ RULES.md
 
 # Exploration / decision notebooks and their result files (kept locally for now)
 notebooks/
+
+# Experiment work folders (models and logs of side experiments; the write-ups next to them are tracked)
+reports/_work/

@@ -36,9 +36,8 @@ def train(task: str, config: dict) -> None:
     assess = assess_regressor if regression else assess_classifier
     output = config["output"]
 
-    selection, reports = None, []
+    selection, reports, results = None, [], []
     if setting == "auto":
-        results = []
         for model_cfg in listed:
             print(f"--- assessing {model_cfg['name']} ---", flush=True)
             result = assess(ctx, model_cfg["name"])
@@ -54,6 +53,7 @@ def train(task: str, config: dict) -> None:
         model = setting
         result = assess(ctx, model)
         reports.append(result["report"])
+        results = [result]
     pipeline = refit(ctx, result)
 
     calibration = None if regression else config.get("calibration", {}).get("method")
@@ -70,6 +70,10 @@ def train(task: str, config: dict) -> None:
         "selection_rule": selection["rule"] if selection else f"pinned: {model}",
         "selection_table": selection["table"] if selection else None,
         "selection_why": selection["why"] if selection else None,
+        # per-fold CV scores of every assessed model (date-gap folds): the selection metric, and F1 at the model's own
+        # out-of-fold threshold for the classifier; for paired comparisons between runs
+        "cv_fold_scores": {r["name"]: {"selection_metric": [float(v) for v in r["fold_scores"]["validation"]],
+                                       **({} if regression else {"f1": [float(v) for v in r["fold_f1"]]})} for r in results},
     }
     if calibration:
         bundle["calibrated_threshold"] = calibrated_threshold(bundle)     # the raw threshold on the calibrated scale
