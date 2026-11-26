@@ -206,6 +206,17 @@ From `notebooks/w5_w6_tuning_ensembles.ipynb` (same date-gap folds, 30 Optuna tr
 - AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`) were tuned and compared too: statistically tied with the five models on CV F1 and weaker on the hold-out, so they are not in the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
 - A random-forest search space following W6 (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
 
+## Feature selection: what the evidence says
+
+From `notebooks/w8_feature_selection.ipynb` (the five models re-tuned with selection off, same folds, trials and seed):
+
+- With vs without the `VoteSelector`: tied. CV F1 changes by at most ±0.001 (every p ≥ 0.86), and CV ROC-AUC by 0.000 to +0.005 without it (p ≥ 0.19). For the average of the four models, removing selection lowers backtest F1 (0.758 → 0.755) and hold-out F1 (0.797 → 0.792). The selector stays: it keeps about 27 of 51 features at no cost.
+- `SelectKBest` (F-test, k = 15) and `SelectFromModel` (RF importance) are 0.003-0.009 F1 behind the `VoteSelector`.
+- Stability: at `min_votes = 1`, 17 features are kept in every fold; at 2, only 3; at 3, only 1. So `feature_selection.min_votes` is now **1** (tuning already chose 1 for every model; this only changes runs with tuning off).
+- 20 added pure-noise columns cost 0.004-0.015 AUC without a selector, and the `VoteSelector` gives every one of them 0 votes. It's insurance for features added later.
+- A custom scaler, `LogRobustScaler` (`preprocessing.scaler: log_robust`), applies a signed log to the skewed columns before the robust scaling (`notebooks/w8b_log_robust_scaler.ipynb`). It ties with `robust`: CV F1 changes by at most ±0.002 (p ≥ 0.38), but hold-out F1 is lower for all four ensemble models. The 1-99% clipping already removes most of what the log would fix. It's kept as an option; the config stays on `robust`.
+- XGBoost with the course's `gamma` and `reg_alpha` brakes: +0.003 CV F1 (p = 0.55), -0.001 backtest F1. Not added.
+
 ## Threshold, metrics and robustness: what the evidence says
 
 From `notebooks/w7_metrics_threshold.ipynb` (tuned models, threshold rules backtested over time: each rule sees only earlier folds and is scored on the next period, then on the hold-out):

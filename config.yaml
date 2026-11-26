@@ -175,7 +175,7 @@ feature_engineering:
 
 feature_selection:
   enabled: true
-  min_votes: 2
+  min_votes: 1   # W8: tuning picks 1 every time; 2 keeps only 12-15 features and an unstable set (notebooks/w8)
   random_state: 42
 
 cv:
