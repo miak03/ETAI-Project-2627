@@ -1,6 +1,7 @@
 """The explain command's work: global and local SHAP plots, cross-checks (permutation importance, coefficients,
 LIME) and the summary tables written to reports/explain/summary.md."""
 import re
+import json
 from pathlib import Path
 
 import matplotlib
@@ -19,14 +20,15 @@ from sklearn.metrics import f1_score, roc_auc_score
 from src.data import load_data
 from src.explain import (LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table,
                          format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale,
-                         to_probability, transform)
+                         to_probability, transform, positive_class_index, model_output)
 from src.experiment import setup_classification, setup_regression
+from src.results import save_model
 
 KEY_COLUMNS = ["prior_purchase_count", "purchase_count_365d", "spend_365d", "prior_total_spend",
                "days_since_previous_purchase", "customer_tenure_days", "Total Bruto"]
 UNIT = {PROBABILITY: "probability (a SHAP value of 0.05 = 5 percentage points)",
         LOG_ODDS: "log-odds (exp = odds multiplier)",
-        LOG_SPEND: "log1p(spend) (exp = factor on the spend)", "EUR": "EUR"}
+        LOG_SPEND: "log1p(spend) (exp = factor on 1 + spend)", "EUR": "EUR"}
 
 
 def _save(fig, path: Path) -> str:
@@ -153,7 +155,7 @@ def waterfall(ex: Explained, i: int, title: str, path: Path, threshold: float | 
         pad = 0.04 * (hi - lo)
         ax.set_xlim(min(lo, t - pad), max(hi, t + pad))
         ax.text(t, ax.get_ylim()[1], f" threshold {threshold:.2f}", color="crimson", va="bottom", ha="left", fontsize=8)
-    note = " (bars: exp(value) = factor on the spend)" if ex.scale == LOG_SPEND else ""
+    note = " (bars: exp(value) = factor on 1 + spend)" if ex.scale == LOG_SPEND else ""
     fig.suptitle(f"{title}\nscale: {ex.scale}{note}; {result}{extra}", y=1.06, fontsize=10)
     return _save(fig, path)
 
@@ -190,12 +192,19 @@ def select_test_cases(X: pd.DataFrame, raw: pd.DataFrame, prob: np.ndarray, spen
     pick(np.ones(n, bool), -np.abs(prob - threshold), "borderline", "Borderline case",
          f"probability closest to the decision threshold ({threshold:.2f})")
     non = ~decision
-    median_non = np.median(prob[non])
-    pick(non & (prob >= median_non), prob * spend_all, "retention", "Retention opportunity",
-         f"predicted NOT to return but probability >= the median of the predicted non-returners ({median_non:.2f}) "
-         "(the dashboard's definition); the one with the largest probability x spend-if-returning")
-    pick(non, spend_all, "high_spender_no_return", "High spender predicted NOT to return",
-         "highest predicted spend-if-returning among the predicted non-returners")
+    if non.any():
+        median_non = np.median(prob[non])
+        pick(non & (prob >= median_non),
+            prob * spend_all,
+            "retention",
+            "Retention opportunity",
+            f"predicted NOT to return but probability >= the median of the predicted non-returners ({median_non:.2f}) "
+            "(the dashboard's definition); the one with the largest probability x spend-if-returning")
+        pick(non,
+            spend_all,
+            "high_spender_no_return",
+            "High spender predicted NOT to return",
+            "highest predicted spend-if-returning among the predicted non-returners")
 
     # the same customer, two purchases, probability changed the most
     frame = pd.DataFrame({"customer": X["customer_id"].to_numpy(), "prob": prob, "date": pd.to_datetime(raw["purchase_date"]).to_numpy()})
@@ -267,6 +276,8 @@ def coefficient_table(explainer: ModelExplainer, ex: Explained):
     if coef is None:
         return None
     coef = np.ravel(coef)
+    if explainer.bundle["task"] == "classification" and positive_class_index(model) == 0:
+        coef = -coef
     names, values, Z = ex.model_names, ex.model_values, ex.model_Z        # one row per model input (sin and cos apart)
     table = pd.DataFrame({"coef": coef, "factor_per_unit": np.exp(coef), "coef_x_std": coef * Z.std(0),
                           "mean_abs_shap": np.abs(values).mean(0)}, index=names)
@@ -281,7 +292,16 @@ def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.nda
     """Top-5 LIME (index, weight) per row, in the model-input space."""
     lime = LimeTabularExplainer(background_Z, feature_names=explainer.names, mode="regression" if regression else "classification",
                                 discretize_continuous=True, random_state=seed)
-    fn = explainer.model.predict if regression else explainer.model.predict_proba
+    if regression:
+        fn = lambda Z: model_output(
+            explainer.model, np.asarray(Z), explainer.scale, explainer.pipeline
+        )
+    else:
+        positive = positive_class_index(explainer.model)
+        def fn(Z):
+            proba = explainer.model.predict_proba(Z)
+            p1 = proba[:, positive]
+            return np.column_stack([1 - p1, p1])
     out = []
     for z in Z_rows:
         e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
@@ -328,7 +348,10 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     md = ["# Explainability summary (generated by `python main.py explain`)\n",
           f"Classifier: **{classifier['model']}** (threshold {threshold:.4f}), SHAP scale **{clf_explainer.scale}**. "
           f"Regressor: **{regressor['model']}**, SHAP scale **{reg_explainer.scale}**. "
-          f"Global plots use the {len(X)} purchases of test.csv; the background is {cfg['background_size']} random training rows.\n"]
+          f"Global plots use the {len(X)} purchases of test.csv; the background is {cfg['background_size']} random training rows.\n",
+          "\n**Model distinction:** test.csv and saved-model explanations use the final deployment pipelines, "
+          "refit on the deployment training population (including holdout IDs). Holdout-error explanations "
+          "use separate pipelines refit only on the eligible training part, so their performance is out-of-sample.\n"]
 
     print("Explaining test.csv with both models ...", flush=True)
     clf_ex, reg_ex = clf_explainer.explain(X), reg_explainer.explain(X)
@@ -336,7 +359,29 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     spend_all = np.expm1(reg_ex.output) if reg_ex.scale == LOG_SPEND else reg_ex.output
     for name, ex in (("classifier", clf_ex), ("regressor", reg_ex)):
         gap = float(np.abs(ex.base + ex.values.sum(1) - ex.output).max())
-        md.append(f"- Additivity check ({name}): max |base + sum(SHAP) - model output| = {gap:.2g} on the {ex.scale} scale.")
+        md.append(
+            f"- Additivity check ({name}, final deployment model): "
+            f"mean |base + sum(SHAP) - model output| = {ex.reconstruction['mean_absolute_error']:.2g}; "
+            f"max = {ex.reconstruction['max_absolute_error']:.2g} "
+            f"on the {ex.scale} scale (tolerance {ex.reconstruction['tolerance']:.2g})."
+        )
+
+    classifier.setdefault("shap_diagnostics", {})["deployment"] = {
+        "task": "classification",
+        "population": "test.csv",
+        "model_role": "final deployment pipeline",
+        "background_rows": clf_explainer.background_rows,
+        "background_seed": seed,
+        **clf_ex.reconstruction,
+    }
+    regressor.setdefault("shap_diagnostics", {})["deployment"] = {
+        "task": "regression",
+        "population": "test.csv",
+        "model_role": "final deployment pipeline",
+        "background_rows": reg_explainer.background_rows,
+        "background_seed": seed,
+        **reg_ex.reconstruction,
+    }
 
     # ---- global
     print("Global plots ...", flush=True)
@@ -381,7 +426,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
                                     "later": [format_value(v) for v in clf_ex.raw.iloc[b]],
                                     "shap_change": clf_ex.values[b] - clf_ex.values[a]})
             changed = changed.reindex(changed.shap_change.abs().sort_values(ascending=False).index).head(6)
-            md += ["\n*What changed between the two purchases (largest SHAP changes, on the probability scale):*\n", _md_table(changed)]
+            md += [f"\n*What changed between the two purchases (largest SHAP changes, on the {clf_ex.scale} scale):*\n", _md_table(changed)]
 
     # ---- hold-out errors with the pipeline refit on the training part
     print("Hold-out errors (refit on the training part) ...", flush=True)
@@ -416,12 +461,44 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
                f"![{name}]({name})"]
 
     # ---- local, regressor
-    md += ["\n## Local explanations: regressor (SHAP on log1p(spend); factor = exp(SHAP value))\n"]
+    md += ["\n## Local explanations: regressor (SHAP on log1p(spend); factor on 1 + spend = exp(SHAP value))\n"]
     returners = np.flatnonzero(prob >= threshold)
+    if len(returners) == 0:
+        raise ValueError(
+            "Cannot create regression local examples: "
+            "the classifier predicts no returners in the test data."
+        )
     typical = returners[np.argmin(np.abs(spend_all[returners] - np.median(spend_all[returners])))]
     high = returners[np.argmax(spend_all[returners])]
     h_reg = reg_refit_explainer.explain(reg_ctx["X_holdout"])
     h_spend = np.expm1(h_reg.output) if h_reg.scale == LOG_SPEND else h_reg.output
+    classifier["shap_diagnostics"]["holdout_evaluation"] = {
+        "task": "classification",
+        "population": "classification holdout",
+        "model_role": "pipeline refit on eligible training rows only",
+        "background_rows": cls_refit_explainer.background_rows,
+        "background_seed": seed,
+        **h_cls.reconstruction,
+    }
+    regressor["shap_diagnostics"]["holdout_evaluation"] = {
+        "task": "regression",
+        "population": "regression holdout",
+        "model_role": "pipeline refit on eligible training rows only",
+        "background_rows": reg_refit_explainer.background_rows,
+        "background_seed": seed,
+        **h_reg.reconstruction,
+    }
+    md += [
+        "\n### Holdout reconstruction diagnostics (evaluation pipelines)\n",
+        f"- Classifier mean/max error: "
+        f"{h_cls.reconstruction['mean_absolute_error']:.2g}/"
+        f"{h_cls.reconstruction['max_absolute_error']:.2g} "
+        f"on {h_cls.scale} scale.",
+        f"- Regressor mean/max error: "
+        f"{h_reg.reconstruction['mean_absolute_error']:.2g}/"
+        f"{h_reg.reconstruction['max_absolute_error']:.2g} "
+        f"on {h_reg.scale} scale.",
+    ]
     actual = reg_ctx["y_holdout"].to_numpy()
     worst = int(np.argmax(np.abs(h_spend - actual)))
     reg_cases = [("high_spender", "High spender", reg_ex, int(high), f"the highest predicted spend among the predicted returners ({spend_all[high]:,.0f} EUR)", None),
@@ -435,7 +512,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         reg_rows.append((key, ex, i, name))
         source = X if ex is reg_ex else reg_ctx["X_holdout"]
         md += [f"\n### {title}\n", f"*Why chosen:* {why}.\n", f"*Key values:* {case_values(source, i, {})}.\n",
-               "*Top reasons (factors on the spend):* " + "; ".join(reason_text(r, ex.scale, "regression") for r in reasons(ex, i, 5)) + ".\n",
+               "*Top reasons (factors on 1 + spend):* " + "; ".join(reason_text(r, ex.scale, "regression") for r in reasons(ex, i, 5)) + ".\n",
                f"![{name}]({name})"]
 
     # ---- cross-checks
@@ -460,7 +537,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     md += ["\n### Linear regression: coefficients vs SHAP (saved regressor)\n"]
     if coef is not None:
         md += ["Coefficients are per robust-scaled unit (about one inter-quartile range of the feature); `factor_per_unit` = exp(coef) is the "
-               "multiplicative effect on the spend; `coef_x_std` is the coefficient times the spread of the scaled feature.\n",
+               "multiplicative effect on 1 + spend; `coef_x_std` is the coefficient times the spread of the scaled feature.\n",
                _md_table(coef.reset_index().rename(columns={"index": "feature"}), "{:.4f}"),
                f"\nRank agreement coefficient-based vs SHAP: Spearman {spearmanr(coef.coef_x_std.abs(), coef.mean_abs_shap).statistic:.2f}; "
                f"the sign of every coefficient agrees with the direction of its SHAP values: {bool(coef.sign_agrees.all())}."]
@@ -490,6 +567,23 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
                          only_in_shap=lt.only_shap.map(", ".join), only_in_lime=lt.only_lime.map(", ".join))
         md += [_md_table(view[["model", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
                f"\nMean overlap of the top 5: {lt.overlap.mean():.1f} / 5; mean number of the SHAP top 5 found by LIME with the same sign: {lt.sign_agree.mean():.1f} / 5."]
+
+    all_diagnostics = {
+        "classifier": classifier["shap_diagnostics"],
+        "regressor": regressor["shap_diagnostics"],
+    }
+    (out / "shap_diagnostics.json").write_text(
+        json.dumps(all_diagnostics, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    diagnostic_rows = []
+    for bundle_name, groups in all_diagnostics.items():
+        for population, diagnostics in groups.items():
+            diagnostic_rows.append({"bundle": bundle_name, "population": population, **diagnostics})
+    pd.DataFrame(diagnostic_rows).to_csv(out / "shap_diagnostics.csv", index=False)
+
+    save_model(classifier, config["output"]["classifier_path"])
+    save_model(regressor, config["output"]["regressor_path"])
 
     path = out / "summary.md"
     path.write_text("\n".join(md) + "\n", encoding="utf-8")
