@@ -57,7 +57,8 @@ def hold_out_predictions(config: dict, classifier: dict, regressor: dict) -> dic
     return {"X_hold": X_hold, "prob": prob, "decided": decided, "returned": returned, "known": known, "real": real,
             "spend_if_returning": spend_if_returning, "train_spend_all": float(np.where(y_train == 1, spend_train.fillna(0), 0.0)[(y_train == 0) | spend_train.notna()].mean()),
             "train_spend_returners": float(spend_train[fit_rows].mean()), "n_train_scored": int(((y_train == 0) | spend_train.notna()).sum()),
-            "f1": float(f1_score(y_hold, decided.astype(int))), "calibrated": calibrated_probability(classifier, prob)}
+            "f1": float(f1_score(y_hold, decided.astype(int))), "calibrated": calibrated_probability(classifier, prob),
+            "spend_hold": spend_hold.to_numpy()}
 
 
 def build_report(r: dict, classifier: dict) -> tuple:
@@ -87,11 +88,139 @@ def build_report(r: dict, classifier: dict) -> tuple:
                           "returners": int(returned.sum()), "predicted_returners": int(decided.sum()), "v1": v1, "real": real}
 
 
+def decile_table(r: dict) -> pd.DataFrame:
+    """Hold-out customers who really returned, split into deciles of their real spend: mean predicted vs mean real spend."""
+    k = r["known"] & r["returned"]
+    real, pred = r["real"][k], r["spend_if_returning"][k]
+    decile = pd.qcut(pd.Series(real).rank(method="first"), 10, labels=False)
+    rows = []
+    for d in range(10):
+        m = (decile == d).to_numpy()
+        rows.append({"decile": d + 1, "customers": int(m.sum()), "real_min": real[m].min(), "real_max": real[m].max(), "mean_real": real[m].mean(),
+                     "mean_predicted": pred[m].mean(), "predicted_%_of_real": pred[m].mean() / real[m].mean() * 100,
+                     "total_real": real[m].sum(), "total_predicted": pred[m].sum()})
+    return pd.DataFrame(rows)
+
+
+def revenue_gap_parts(r: dict) -> pd.DataFrame:
+    """The revenue gap of version 1 (predicted - real, summed) split into the same four cases: where the missing euros are."""
+    k = r["known"]
+    decided, returned, real = r["decided"][k], r["returned"][k], r["real"][k]
+    v1 = np.where(decided, r["spend_if_returning"][k], 0.0)
+    rows = []
+    for name, m in (("correct 'returns' (spend estimate vs real)", returned & decided), ("false alarm (spend predicted, real 0)", ~returned & decided),
+                    ("missed customer (predicted 0, real spend)", returned & ~decided)):
+        rows.append({"case": name, "customers": int(m.sum()), "predicted": v1[m].sum(), "real": real[m].sum(), "gap": v1[m].sum() - real[m].sum()})
+    return pd.DataFrame(rows)
+
+
+def missing_spend_section(r: dict, config: dict) -> str:
+    """How the hold-out returners without a real spend compare to the other returners (and what excluding them can do)."""
+    X = r["X_hold"]
+    returned = r["returned"]
+    miss = returned & ~r["known"]
+    other = returned & r["known"]
+    pred = r["spend_if_returning"]
+    rows = []
+    for label, m in (("returners without a real spend (excluded)", miss), ("other returners (used)", other)):
+        rows.append({"group": label, "customers": int(m.sum()), "median_prior_total_spend": float(np.nanmedian(X["prior_total_spend"].to_numpy()[m])),
+                     "median_prior_purchase_count": float(np.nanmedian(X["prior_purchase_count"].to_numpy()[m])),
+                     "median_predicted_spend": float(np.median(pred[m])), "predicted_to_return_%": float(r["decided"][m].mean() * 100),
+                     "mean_gross_amount": float(np.nanmean(X["Total Bruto"].to_numpy()[m]))})
+    table = pd.DataFrame(rows)
+    parts = []
+    for column, title in (("commercial_region", "region"), ("payment_type", "payment type")):
+        share = pd.DataFrame({"excluded": X.loc[miss, column].fillna("missing").value_counts(normalize=True) * 100,
+                              "other returners": X.loc[other, column].fillna("missing").value_counts(normalize=True) * 100}).fillna(0)
+        share = share.reindex(share.sum(axis=1).sort_values(ascending=False).index).head(5)
+        parts.append((title, share))
+    # what if they were counted: real spend = the average of the other returners' real spend, our v1 prediction for them is added too
+    known_mean = float(r["real"][other].mean())
+    v1_all = np.where(r["decided"], pred, 0.0)
+    k = r["known"]
+    base_pred, base_real = float(v1_all[k].sum()), float(r["real"][k].sum())
+    add_pred, add_real = float(v1_all[miss].sum()), known_mean * int(miss.sum())
+    return table, parts, {"n": int(miss.sum()), "known_mean": known_mean, "base_gap_%": (base_pred / base_real - 1) * 100,
+                          "with_gap_%": ((base_pred + add_pred) / (base_real + add_real) - 1) * 100, "add_real": add_real, "add_pred": add_pred}
+
+
 def fmt(frame: pd.DataFrame, cols: dict, digits: int = 1) -> str:
     head = "| " + " | ".join(cols.values()) + " |\n|" + "---|" * len(cols)
     rows = ["| " + " | ".join((f"{row[c]:,.{digits}f}" if isinstance(row[c], (float, np.floating)) else f"{row[c]:,}" if isinstance(row[c], (int, np.integer)) else str(row[c]))
                               for c in cols) + " |" for _, row in frame.iterrows()]
     return head + "\n" + "\n".join(rows)
+
+
+def big_spender_section(r: dict) -> str:
+    deciles, parts = decile_table(r), revenue_gap_parts(r)
+    top = deciles.iloc[9]
+    total_real = deciles.total_real.sum()
+    shown = deciles.assign(real_range=deciles.real_min.map("{:,.0f}".format) + " - " + deciles.real_max.map("{:,.0f}".format),
+                           mean_real=deciles.mean_real.map("{:,.0f}".format), mean_predicted=deciles.mean_predicted.map("{:,.0f}".format),
+                           ratio=deciles["predicted_%_of_real"].map("{:.0f}%".format))
+    ratio_values = deciles["predicted_%_of_real"].to_numpy()
+    under = [int(d) for d, v in zip(deciles.decile, ratio_values) if v < 90]
+    over = [int(d) for d, v in zip(deciles.decile, ratio_values) if v > 110]
+    under_ratios = ratio_values[[d - 1 for d in under]] if under else np.array([])
+    sentence = (f"Yes: the regressor underestimates high spenders (deciles {under[0]} to {under[-1]} are predicted at {under_ratios.min():.0f}% to "
+                f"{under_ratios.max():.0f}% of what was really spent, the top 10% at {top['predicted_%_of_real']:.0f}%: {top.mean_predicted:,.0f} EUR predicted vs {top.mean_real:,.0f} EUR real) "
+                f"and overestimates the smallest spenders (deciles {', '.join(map(str, over))}), consistent with the regressor being trained on log1p(spend) and back-transformed, which gives about the median rather than the mean of the spend (smearing is off), on top of the usual pull towards the middle.") if under else "No decile is underestimated by more than 10%."
+    gap = parts.gap.sum()
+    k = r["known"] & r["returned"]
+    real_k, pred_k = r["real"][k], r["spend_if_returning"][k]
+    grp = pd.qcut(pd.Series(pred_k).rank(method="first"), 10, labels=False)
+    by_prediction = pd.DataFrame({"decile": range(1, 11), "mean_predicted": [pred_k[(grp == d).to_numpy()].mean() for d in range(10)],
+                                  "mean_real": [real_k[(grp == d).to_numpy()].mean() for d in range(10)]})
+    by_ratio = by_prediction.mean_predicted / by_prediction.mean_real * 100
+    by_prediction["ratio"] = by_ratio.map("{:.0f}%".format)
+    by_prediction[["mean_predicted", "mean_real"]] = by_prediction[["mean_predicted", "mean_real"]].apply(lambda c: c.map("{:,.0f}".format))
+    return f"""
+## 6. Check: does the regressor underestimate big spenders?
+
+Only customers who really returned (and have a known spend) are used here, split into deciles of their **real** spend (the regressor's prediction is used for each of them, whatever the classifier said).
+The top 10% is the last row.
+
+{fmt(shown, {"decile": "Decile of real spend", "customers": "Customers", "real_range": "Real spend range (EUR)", "mean_real": "Mean real (EUR)", "mean_predicted": "Mean predicted (EUR)", "ratio": "Predicted / real"})}
+
+**What it shows.** {sentence}
+Over all these returners the regressor predicts {deciles.total_predicted.sum():,.0f} EUR against {total_real:,.0f} EUR really spent ({(deciles.total_predicted.sum() / total_real - 1) * 100:+.0f}%).
+A caveat: sorting by the real spend makes any imperfect model look too low at the top and too high at the bottom, so the totals matter more than the extreme deciles. Sorted by the *predicted* spend instead (same customers):
+
+{fmt(by_prediction, {"decile": "Decile of predicted spend", "mean_predicted": "Mean predicted (EUR)", "mean_real": "Mean real (EUR)", "ratio": "Predicted / real"})}
+
+Sorted this way the prediction is below the real spend in {int((by_ratio < 100).sum())} of 10 deciles ({by_ratio.min():.0f}% to {by_ratio.max():.0f}% of the real mean), so the underestimate is real and not only an effect of the sorting.
+
+The top 10% alone are {top.total_real / total_real * 100:.0f}% of all real revenue of the returners and the regressor is {top.total_real - top.total_predicted:,.0f} EUR short on them.
+
+Where the revenue gap of version 1 comes from (predicted - real, summed over the hold-out customers):
+
+{fmt(parts, {"case": "Case", "customers": "Customers", "predicted": "Predicted (EUR)", "real": "Real (EUR)", "gap": "Gap (EUR)"}, 0)}
+
+So the classifier's false alarms add {parts.gap[1]:,.0f} EUR and its missed customers remove {-parts.gap[2]:,.0f} EUR, but the underestimated spend of customers who really return removes {-parts.gap[0]:,.0f} EUR: that last part is larger than the other two together, which is why the total is {gap:+,.0f} EUR
+even though the classifier predicts too many returners. (Report only: the models and the official output are unchanged.)
+"""
+
+
+def missing_section(r: dict, config: dict) -> str:
+    table, parts, info = missing_spend_section(r, config)
+    t = table.assign(**{c: table[c].map("{:,.1f}".format) for c in table.columns if c not in ("group", "customers")})
+    shares = "\n\n".join(f"By {title} (share of the group, top 5 levels; the others are in the remaining %):\n\n" + fmt(
+        share.reset_index().rename(columns={share.index.name or "index": title}).assign(excluded=lambda d: d.excluded.map("{:.1f}%".format),
+        **{"other returners": lambda d: d["other returners"].map("{:.1f}%".format)}), {title: title, "excluded": "Excluded returners", "other returners": "Other returners"}) for title, share in parts)
+    direction = "smaller" if info["with_gap_%"] > info["base_gap_%"] else "larger"
+    return f"""
+## 7. Check: the returners with no real spend value
+
+{info['n']} hold-out returners have no `spend_next_90d` in the data, so they are left out of every spend number above. How do they compare with the other returners?
+
+{fmt(t, {"group": "Group", "customers": "Customers", "median_prior_total_spend": "Median prior_total_spend", "median_prior_purchase_count": "Median prior_purchase_count", "median_predicted_spend": "Median predicted spend (EUR)", "predicted_to_return_%": "Predicted to return (%)", "mean_gross_amount": "Mean gross amount of this purchase"})}
+
+{shares}
+
+**Could excluding them bias the revenue comparison?** They are bigger customers than the other returners (a higher history, a larger predicted spend, more of them in a few regions and payment types), so they are not a random subset, and they are removed from the real **and** the predicted total, which keeps the two sides comparable only if their prediction error is like the others'.
+As a sensitivity check, if each of them had spent the average of the other returners ({info['known_mean']:,.0f} EUR, {info['add_real']:,.0f} EUR in total) and our version-1 predictions for them ({info['add_pred']:,.0f} EUR) were counted too, the revenue gap would be {info['with_gap_%']:+.1f}% instead of {info['base_gap_%']:+.1f}%:
+the shortfall would be {direction} than reported, i.e. excluding them probably makes the underestimate look a little worse than it is (the sign depends on what they really spent; they look like higher spenders, so the real total could also be higher than this assumption).
+"""
 
 
 def run(args, config: dict) -> None:
@@ -138,6 +267,7 @@ Baseline (b) uses `spend_90d` (spend in the previous 90 days, the closest histor
 Version 2 = calibrated probability x predicted spend: RMSE {v2.rmse:,.0f} EUR, MAE {v2.mae:,.0f} EUR, total predicted {v2.total_predicted:,.0f} EUR ({v2['revenue_error_%']:+.1f}% against the real total).
 **Version 1 stays the official output** (it is what `python main.py predict` writes); version 2 is only shown to see whether an "expected value" number would be closer to what is really spent.
 """
+    text += big_spender_section(r) + missing_section(r, config)
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

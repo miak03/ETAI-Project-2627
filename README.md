@@ -122,7 +122,7 @@ python main.py compare --models xgboost lightgbm
 python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
 python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
-python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines -> reports/EXPECTED_SPEND.md
+python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines, big-spender and missing-spend checks -> reports/EXPECTED_SPEND.md
 python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
 python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)

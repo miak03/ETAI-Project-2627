@@ -44,3 +44,86 @@ Baseline (b) uses `spend_90d` (spend in the previous 90 days, the closest histor
 
 Version 2 = calibrated probability x predicted spend: RMSE 1,937 EUR, MAE 940 EUR, total predicted 1,108,226 EUR (-27.6% against the real total).
 **Version 1 stays the official output** (it is what `python main.py predict` writes); version 2 is only shown to see whether an "expected value" number would be closer to what is really spent.
+
+## 6. Check: does the regressor underestimate big spenders?
+
+Only customers who really returned (and have a known spend) are used here, split into deciles of their **real** spend (the regressor's prediction is used for each of them, whatever the classifier said).
+The top 10% is the last row.
+
+| Decile of real spend | Customers | Real spend range (EUR) | Mean real (EUR) | Mean predicted (EUR) | Predicted / real |
+|---|---|---|---|---|---|
+| 1 | 70 | 4 - 153 | 82 | 598 | 726% |
+| 2 | 69 | 154 - 286 | 223 | 756 | 339% |
+| 3 | 69 | 289 - 489 | 388 | 569 | 147% |
+| 4 | 70 | 491 - 774 | 615 | 630 | 102% |
+| 5 | 69 | 781 - 1,054 | 915 | 842 | 92% |
+| 6 | 69 | 1,061 - 1,507 | 1,268 | 881 | 70% |
+| 7 | 70 | 1,518 - 2,187 | 1,818 | 995 | 55% |
+| 8 | 69 | 2,190 - 3,347 | 2,699 | 1,646 | 61% |
+| 9 | 69 | 3,366 - 5,450 | 4,204 | 2,835 | 67% |
+| 10 | 70 | 5,458 - 25,654 | 9,793 | 5,794 | 59% |
+
+**What it shows.** Yes: the regressor underestimates high spenders (deciles 6 to 10 are predicted at 55% to 70% of what was really spent, the top 10% at 59%: 5,794 EUR predicted vs 9,793 EUR real) and overestimates the smallest spenders (deciles 1, 2, 3), consistent with the regressor being trained on log1p(spend) and back-transformed, which gives about the median rather than the mean of the spend (smearing is off), on top of the usual pull towards the middle.
+Over all these returners the regressor predicts 1,080,701 EUR against 1,530,621 EUR really spent (-29%).
+A caveat: sorting by the real spend makes any imperfect model look too low at the top and too high at the bottom, so the totals matter more than the extreme deciles. Sorted by the *predicted* spend instead (same customers):
+
+| Decile of predicted spend | Mean predicted (EUR) | Mean real (EUR) | Predicted / real |
+|---|---|---|---|
+| 1 | 311 | 330 | 94% |
+| 2 | 406 | 532 | 76% |
+| 3 | 482 | 892 | 54% |
+| 4 | 561 | 1,134 | 49% |
+| 5 | 635 | 1,663 | 38% |
+| 6 | 756 | 1,484 | 51% |
+| 7 | 928 | 1,669 | 56% |
+| 8 | 1,287 | 1,962 | 66% |
+| 9 | 2,778 | 3,859 | 72% |
+| 10 | 7,385 | 8,489 | 87% |
+
+Sorted this way the prediction is below the real spend in 10 of 10 deciles (38% to 94% of the real mean), so the underestimate is real and not only an effect of the sorting.
+
+The top 10% alone are 45% of all real revenue of the returners and the regressor is 279,877 EUR short on them.
+
+Where the revenue gap of version 1 comes from (predicted - real, summed over the hold-out customers):
+
+| Case | Customers | Predicted (EUR) | Real (EUR) | Gap (EUR) |
+|---|---|---|---|---|
+| correct 'returns' (spend estimate vs real) | 619 | 1,048,095 | 1,498,604 | -450,509 |
+| false alarm (spend predicted, real 0) | 288 | 293,807 | 0 | 293,807 |
+| missed customer (predicted 0, real spend) | 75 | 0 | 32,017 | -32,017 |
+
+So the classifier's false alarms add 293,807 EUR and its missed customers remove 32,017 EUR, but the underestimated spend of customers who really return removes 450,509 EUR: that last part is larger than the other two together, which is why the total is -188,719 EUR
+even though the classifier predicts too many returners. (Report only: the models and the official output are unchanged.)
+
+## 7. Check: the returners with no real spend value
+
+89 hold-out returners have no `spend_next_90d` in the data, so they are left out of every spend number above. How do they compare with the other returners?
+
+| Group | Customers | Median prior_total_spend | Median prior_purchase_count | Median predicted spend (EUR) | Predicted to return (%) | Mean gross amount of this purchase |
+|---|---|---|---|---|---|---|
+| returners without a real spend (excluded) | 89 | 36,598.6 | 49.0 | 881.6 | 92.1 | 1,774.3 |
+| other returners (used) | 694 | 22,061.6 | 31.0 | 685.4 | 89.2 | 1,358.2 |
+
+By region (share of the group, top 5 levels; the others are in the remaining %):
+
+| region | Excluded returners | Other returners |
+|---|---|---|
+| Region RG17: We Will See Later | 42.7% | 53.2% |
+| Region RG23: We Will See Later | 16.9% | 7.9% |
+| Region RG18: We Will See Later | 13.5% | 7.6% |
+| Region RG24: We Will See Later | 10.1% | 6.1% |
+| Region RG29: We Will See Later | 2.2% | 6.5% |
+
+By payment type (share of the group, top 5 levels; the others are in the remaining %):
+
+| payment type | Excluded returners | Other returners |
+|---|---|---|
+| Maybe Tomorrow Payment 7 | 57.3% | 67.6% |
+| Maybe Tomorrow Payment 12 | 14.6% | 15.0% |
+| Maybe Tomorrow Payment 9 | 19.1% | 9.4% |
+| Maybe Tomorrow Payment 10 | 2.2% | 2.7% |
+| missing | 2.2% | 2.6% |
+
+**Could excluding them bias the revenue comparison?** They are bigger customers than the other returners (a higher history, a larger predicted spend, more of them in a few regions and payment types), so they are not a random subset, and they are removed from the real **and** the predicted total, which keeps the two sides comparable only if their prediction error is like the others'.
+As a sensitivity check, if each of them had spent the average of the other returners (2,206 EUR, 196,290 EUR in total) and our version-1 predictions for them (221,589 EUR) were counted too, the revenue gap would be -9.5% instead of -12.3%:
+the shortfall would be smaller than reported, i.e. excluding them probably makes the underestimate look a little worse than it is (the sign depends on what they really spent; they look like higher spenders, so the real total could also be higher than this assumption).
