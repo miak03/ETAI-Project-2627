@@ -64,7 +64,7 @@ The top 10% is the last row.
 | 10 | 70 | 5,458 - 25,654 | 9,793 | 5,794 | 59% |
 
 **What it shows.** Yes: the regressor underestimates high spenders (deciles 6 to 10 are predicted at 55% to 70% of what was really spent, the top 10% at 59%: 5,794 EUR predicted vs 9,793 EUR real) and overestimates the smallest spenders (deciles 1, 2, 3), consistent with the regressor being trained on log1p(spend) and back-transformed, which gives about the median rather than the mean of the spend (smearing is off), on top of the usual pull towards the middle.
-Over all these returners the regressor predicts 1,080,701 EUR against 1,530,621 EUR really spent (-29%).
+(A bias correction was compared in `reports/REGRESSOR_BIAS.md`.) Over all these returners the regressor predicts 1,080,701 EUR against 1,530,621 EUR really spent (-29%).
 A caveat: sorting by the real spend makes any imperfect model look too low at the top and too high at the bottom, so the totals matter more than the extreme deciles. Sorted by the *predicted* spend instead (same customers):
 
 | Decile of predicted spend | Mean predicted (EUR) | Mean real (EUR) | Predicted / real |

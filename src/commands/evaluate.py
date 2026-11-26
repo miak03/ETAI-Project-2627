@@ -184,7 +184,7 @@ The top 10% is the last row.
 {fmt(shown, {"decile": "Decile of real spend", "customers": "Customers", "real_range": "Real spend range (EUR)", "mean_real": "Mean real (EUR)", "mean_predicted": "Mean predicted (EUR)", "ratio": "Predicted / real"})}
 
 **What it shows.** {sentence}
-Over all these returners the regressor predicts {deciles.total_predicted.sum():,.0f} EUR against {total_real:,.0f} EUR really spent ({(deciles.total_predicted.sum() / total_real - 1) * 100:+.0f}%).
+(A bias correction was compared in `reports/REGRESSOR_BIAS.md`.) Over all these returners the regressor predicts {deciles.total_predicted.sum():,.0f} EUR against {total_real:,.0f} EUR really spent ({(deciles.total_predicted.sum() / total_real - 1) * 100:+.0f}%).
 A caveat: sorting by the real spend makes any imperfect model look too low at the top and too high at the bottom, so the totals matter more than the extreme deciles. Sorted by the *predicted* spend instead (same customers):
 
 {fmt(by_prediction, {"decile": "Decile of predicted spend", "mean_predicted": "Mean predicted (EUR)", "mean_real": "Mean real (EUR)", "ratio": "Predicted / real"})}

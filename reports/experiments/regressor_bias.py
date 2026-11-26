@@ -153,6 +153,13 @@ def main():
             err.append(np.sqrt(np.mean(e ** 2)))
         print(f"{method:9s} factor on the last fold's past: {f:.3f}  RMSE per fold 2-5 {np.round(err, 1).tolist()} mean {np.mean(err):.1f}")
 
+    # ---- is there drift? mean real spend of the returners in the training part vs the validation part of each fold (regression CV)
+    print("\n=== mean real spend (EUR) of returners: training part vs validation part of each CV fold, and train part vs hold-out ===")
+    for k, (tr, va) in enumerate(ctx_log["cv"], start=1):
+        print(f"fold {k}: train {y_train[tr].mean():.0f}  validation {y_train[va].mean():.0f}  ({y_train[va].mean() / y_train[tr].mean() * 100 - 100:+.0f}%)")
+    y_hold_all = ctx_log["y_holdout"].to_numpy(dtype=float)
+    print(f"training part {y_train.mean():.0f}  hold-out {y_hold_all.mean():.0f}  ({y_hold_all.mean() / y_train.mean() * 100 - 100:+.0f}%); log1p scale: {np.log1p(y_train).mean():.3f} vs {np.log1p(y_hold_all).mean():.3f}")
+
     # ---- the combined official output on the classification hold-out (evaluate-style), per version
     print("\n=== combined official output (spend if predicted to return, else 0) on the locked hold-out, deployed classifier ===")
     rows = []
@@ -163,8 +170,11 @@ def main():
             r = hold_out_predictions(config, classifier, bundle)
             tab, split, info = build_report(r, classifier)
             o = tab.iloc[0]
+            v2 = tab.iloc[2]
             rows.append({"version": NAMES[v], "model": name + (" (chosen)" if name == chosen[v] else ""), "RMSE": o.rmse, "MAE": o.mae, "predicted": o.total_predicted, "real": o.total_real,
-                         "revenue error %": o["revenue_error_%"], "regressor share of squared error": info["regressor_share"] * 100})
+                         "revenue error %": o["revenue_error_%"], "regressor share of squared error": info["regressor_share"] * 100,
+                         "v2 RMSE": v2.rmse, "v2 revenue error %": v2["revenue_error_%"],
+                         "predicted returners": info["predicted_returners"], "real returners": info["returners"]})
             print(rows[-1], flush=True)
     print(pd.DataFrame(rows).to_string(index=False, float_format=lambda x: f"{x:,.1f}"))
 
