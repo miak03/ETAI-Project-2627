@@ -19,6 +19,7 @@ import pandas as pd
 from sklearn.base import clone
 from sklearn.metrics import f1_score
 
+from src.bias_correction import bundle_eur
 from src.calibration import calibrated_probability
 from src.data import classification_xy, load_training_data
 from src.expected_spend import CASES, error_metrics, four_case_split
@@ -49,7 +50,7 @@ def hold_out_predictions(config: dict, classifier: dict, regressor: dict) -> dic
     fit_rows = (y_train == 1) & spend_train.notna()                 # the regressor learns from returners with a known spend
     reg = clone(regressor["pipeline"]).fit(X_train[fit_rows], np.log1p(spend_train[fit_rows]) if regressor["log_target"] else spend_train[fit_rows])
     pred = reg.predict(X_hold)
-    spend_if_returning = np.clip(np.expm1(pred) if regressor["log_target"] else pred, 0, None)
+    spend_if_returning = bundle_eur(regressor, pred)        # includes the stored bias correction
 
     returned = y_hold.to_numpy() == 1
     known = ~(returned & spend_hold.isna().to_numpy())              # a returner whose spend is unknown cannot be scored

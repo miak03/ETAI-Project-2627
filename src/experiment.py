@@ -18,6 +18,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.exceptions import ConvergenceWarning
 
+from src import bias_correction
 from src.data import classification_xy, load_training_data, regression_xy, split_numeric_categorical
 from src.evaluate import (
     build_scorers,
@@ -307,14 +308,29 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
         report += ["", f"Tuning ({tuning_cfg['n_trials']} Optuna trials): best {selection} {study.best_value:.2f}",
                    f"best params: {best_params}"]
 
-    fold_scores, _ = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection, regression=True)
+    fold_scores, oof = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection, regression=True)
+    uncorrected = fold_scores.copy()
+
+    # Bias correction (regression.bias_correction): one factor from the out-of-fold predictions of the training part. Each CV fold
+    # is scored with a factor estimated on the OTHER folds only; the final factor (stored in the bundle) uses all folds.
+    method = reg_cfg.get("bias_correction", "none")
+    y_eur = ctx["y_train"].to_numpy(dtype=float)
+    factor = bias_correction.estimate_factor(method, y_eur, oof, log_target)
+    if method != "none":
+        corrected = bias_correction.fold_metrics(method, oof, y_eur, cv, metrics, log_target)
+        for m in metrics:
+            fold_scores[m] = corrected[m]
+        fold_scores["validation"] = fold_scores[selection]
+        log(f"  bias correction '{method}': factor {factor:.4f}; uncorrected CV {selection} "
+            f"{uncorrected['validation'].mean():.2f} -> corrected {fold_scores['validation'].mean():.2f}")
+        report += ["", f"Bias correction '{method}': factor {factor:.4f} (from the out-of-fold predictions); the fold scores below use a factor from the other folds"]
     log(f"  CV {selection}: {fold_scores['validation'].mean():.2f} ± {fold_scores['validation'].std():.2f}")
     report += ["", cv_report(fold_scores, metrics, selection, "Cross-validation (tuned)" if tuned else "Cross-validation")]
 
     pipeline.fit(ctx["X_train"], y_fit)
     _release_cache(pipeline, memory)
     kept = kept_features(pipeline)
-    holdout = regression_metrics(ctx["y_holdout"], to_eur(pipeline.predict(ctx["X_holdout"])))
+    holdout = regression_metrics(ctx["y_holdout"], bias_correction.to_eur(pipeline.predict(ctx["X_holdout"]), method, factor, log_target))
     log(f"  hold-out RMSE {holdout['rmse']:.2f} · MAE {holdout['mae']:.2f} · R² {holdout['r2']:.4f}")
     report += ["", "--- Feature selection ---",
                f"kept {len(kept)} / {len(ctx['prep']['numeric_features']) + len(ctx['prep']['categorical_features'])}: "
@@ -330,7 +346,8 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
            **{f"holdout_{m}": v for m, v in holdout.items()}, "tuned_params": str(best_params),
            **{f"fold_{i}": s for i, s in enumerate(fold_scores["validation"], start=1)}}
     return {"name": model_name, "pipeline": pipeline, "fold_scores": fold_scores, "holdout": holdout,
-            "kept": kept, "log_target": log_target, "best_params": best_params, "row": row,
+            "kept": kept, "log_target": log_target, "best_params": best_params, "row": row, "oof": oof,
+            "bias_correction": method, "bias_factor": factor, "fold_scores_uncorrected": uncorrected,
             "report": "\n".join(report)}
 
 

@@ -338,6 +338,11 @@ regression:
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
   # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
   smearing: false
+  # Bias correction of the EUR prediction (src/bias_correction.py, reports/REGRESSOR_BIAS.md): "none" = plain expm1 of the log-scale
+  # prediction (about the median spend, so totals come out low); "smearing" = Duan: exp(prediction) x mean(exp(residual)) - 1;
+  # "ratio" = expm1(prediction) x sum(real) / sum(predicted). The factor is estimated on the out-of-fold predictions of the
+  # date-gap folds (training part), applied to every candidate during model selection, and stored in the saved regressor.
+  bias_correction: "none"
   # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
   log_target: true
   models:

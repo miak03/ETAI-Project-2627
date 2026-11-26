@@ -67,6 +67,8 @@ def train(task: str, config: dict) -> None:
         "calibrated_threshold": None,   # set below, once the calibrator exists
         "calibrator": fit_calibrator(calibration, result["oof"], ctx["y_train"]) if calibration else None,   # on the OOF of the training part
         "log_target": result["log_target"] if regression else None,
+        "bias_correction": result["bias_correction"] if regression else None,   # regression.bias_correction, with its factor:
+        "bias_factor": result["bias_factor"] if regression else None,           # estimated on the out-of-fold predictions of the training part
         "selection_rule": selection["rule"] if selection else f"pinned: {model}",
         "selection_table": selection["table"] if selection else None,
         "selection_why": selection["why"] if selection else None,
@@ -112,6 +114,11 @@ def models_status(config: dict) -> tuple[bool, str]:
         path = Path(config["output"][key])
         if not path.exists():
             problems.append(f"{task} model missing ({path})")
-        elif load_model(path).get("config_hash") != current:
-            problems.append(f"{task} model was trained with a different config ({path})")
+        else:
+            bundle = load_model(path)
+            if bundle.get("config_hash") != current:
+                problems.append(f"{task} model was trained with a different config ({path})")
+            elif task == "regression" and bundle.get("bias_correction", "none") != config["regression"].get("bias_correction", "none"):
+                problems.append(f"regressor was trained with bias_correction '{bundle.get('bias_correction', 'none')}', the config says "
+                                f"'{config['regression'].get('bias_correction', 'none')}' ({path})")
     return not problems, "; ".join(problems)
