@@ -400,6 +400,17 @@ regression:
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
 
+# Purchase history shown by `python main.py client` and the dashboard (src/history.py).
+history:
+  # A new customer's first purchase is "high-volume" when its gross amount is at or above this quantile of the first-purchase amounts
+  # of the training data; then the client / dashboard also show the purchase details, how similar first-time buyers behaved and the reasons.
+  high_volume_first_purchase_quantile: 0.90
+  # Similar first-time buyers = same region AND same amount quartile; with fewer customers than this, fall back to the same quartile
+  # in any region, then to all first-time buyers.
+  min_similar_group: 30
+  # Purchases listed by the client by default (--history all / --history N / --since YEAR change it).
+  default_last_n: 10
+
 # `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
 explain:
   background_size: 200      # random training rows SHAP averages over (the "typical customer" reference)
