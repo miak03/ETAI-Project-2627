@@ -50,8 +50,9 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
 | `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
 | `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
+| `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
-| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
+| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
@@ -118,6 +119,7 @@ python main.py compare --models xgboost lightgbm
 python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
 python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
+python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines -> reports/EXPECTED_SPEND.md
 python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
 python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)

@@ -11,6 +11,7 @@ The single entry point of the project.
     python main.py assess --model <name> [--task ...]
     python main.py explain
     python main.py calibration
+    python main.py evaluate
     python main.py experiment
     python main.py dashboard
 
@@ -26,7 +27,7 @@ import os
 
 os.environ.setdefault("TQDM_DISABLE", "1")     # no progress bars from shap; set before tqdm is imported
 
-from src.commands import assess, client, calibration, compare, dashboard, experiment, explain, predict, train
+from src.commands import assess, client, calibration, compare, dashboard, evaluate, experiment, explain, predict, train
 from src.config import load_config
 
 COMMANDS = {
@@ -37,6 +38,7 @@ COMMANDS = {
     "assess": (assess, "assess ONE model and add it to the scoreboard"),
     "explain": (explain, "SHAP explanations of the saved models (plots and summary in reports/explain/)"),
     "calibration": (calibration, "reliability plot and Brier score of the classifier, raw vs calibrated"),
+    "evaluate": (evaluate, "expected spend over all hold-out customers (non-returners = 0 EUR), four-case error split, baselines"),
     "experiment": (experiment, "reproduce the classification-choice tables (weighting on/off, all classifiers)"),
     "dashboard": (dashboard, "start the Streamlit dashboard"),
 }
