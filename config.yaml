@@ -213,7 +213,22 @@ evaluation:
 # The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
 # a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
 # Assess one model with: python main.py assess --model <name>
+# "ensemble" = the mean of the models in `ensemble` below (an option, not the default: see that block).
 model: "auto"
+
+# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble).
+# notebooks/combine_and_confirm.ipynb: this mean beat the single logistic regression that "auto" picks in the
+# folds (CV ROC-AUC 0.788 -> 0.794, p 0.016), the backtest (F1 0.752 -> 0.757) and the hold-out (F1 0.794 -> 0.801).
+# Not the default yet: explanations (explain, client reasons) still need one model; a group decision.
+ensemble:
+  members: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost"]
+  # Per-member preprocessing overrides: ordinal encoding helped the three tree models (same notebook).
+  preprocessing:
+    random_forest: {encoder: "ordinal"}
+    hist_gradient_boosting: {encoder: "ordinal"}
+    xgboost: {encoder: "ordinal"}
+  # Threshold from the out-of-fold and hold-out probabilities pooled (W7); false = out-of-fold only.
+  pool_holdout_threshold: true
 
 models:
   - name: "logistic_regression"

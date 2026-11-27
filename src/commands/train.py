@@ -14,7 +14,8 @@ row and saved with what prediction needs (threshold, log target, model name) to 
 
 With model / regression.model = "auto" every model of the task is assessed (as `compare` does),
 the winner is picked by the `selection` rule in config.yaml and only the winner is refit and saved.
-A model name instead pins that model (only it is assessed).
+A model name instead pins that model (only it is assessed). model = "ensemble" (classification) assesses
+the `ensemble.members` and saves the mean of their probabilities (notebooks/combine_and_confirm.ipynb).
 """
 import time
 from datetime import datetime
@@ -22,7 +23,7 @@ from pathlib import Path
 
 from src.calibration import calibrated_threshold, fit_calibrator
 from src.config import config_hash
-from src.experiment import assess_classifier, assess_regressor, kept_features, refit, setup_classification, setup_regression
+from src.experiment import assess_classifier, assess_ensemble, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import load_model, save_model, save_run, save_scores
 from src.selection import select_model
 
@@ -52,7 +53,8 @@ def train(task: str, config: dict) -> None:
         model = result["name"]
     else:
         model = setting
-        result = assess(ctx, model)
+        # "ensemble": the mean of the `ensemble.members` (classification only, config `ensemble`)
+        result = assess_ensemble(ctx) if setting == "ensemble" and not regression else assess(ctx, model)
         reports.append(result["report"])
     pipeline = refit(ctx, result)
 

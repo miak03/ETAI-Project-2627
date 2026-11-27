@@ -193,6 +193,32 @@ class SmearedPipeline(Pipeline):
         return pred
 
 
+class MeanEnsemble(ClassifierMixin, BaseEstimator):
+    """The plain mean of several fitted pipelines' probabilities (`model: "ensemble"`, config `ensemble`).
+
+    `members` is a list of (name, pipeline). Each member keeps its own preprocessing (e.g. ordinal encoding for
+    the trees), feature selection, customer weighting and tuned hyperparameters; `fit` refits every member on
+    the same rows, `predict_proba` averages them row by row (each test row on its own, never across rows).
+    Tested in notebooks/combine_and_confirm.ipynb: the mean of four tuned models beat the single logistic
+    regression in the folds, the backtest and the hold-out; rank averaging and stacking were no better.
+    """
+
+    def __init__(self, members):
+        self.members = members
+
+    def fit(self, X, y=None):
+        for _, member in self.members:
+            member.fit(X, y)
+        self.classes_ = self.members[0][1].classes_
+        return self
+
+    def predict_proba(self, X):
+        return np.mean([member.predict_proba(X) for _, member in self.members], axis=0)
+
+    def predict(self, X):
+        return self.classes_[(self.predict_proba(X)[:, 1] >= 0.5).astype(int)]
+
+
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary", customer_column: str | None = None,
                    smearing: bool = False, memory=None) -> Pipeline:

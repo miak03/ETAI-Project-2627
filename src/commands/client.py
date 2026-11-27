@@ -45,10 +45,14 @@ def run(args, config: dict) -> None:
     pred = predict_purchases(purchases, config, classifier, regressor)
 
     target, spend = config["data"]["target"], config["regression"]["target"]
-    clf_explainer, reg_explainer = build_explainers(config, classifier, regressor)
-    X = scoring_X(purchases, config)
-    clf_ex = clf_explainer.explain(X)
-    reg_ex = reg_explainer.explain(X) if pred[target].any() else None
+    explained = classifier["model"] != "ensemble"      # SHAP reasons need one model; the ensemble has several
+    if explained:
+        clf_explainer, reg_explainer = build_explainers(config, classifier, regressor)
+        X = scoring_X(purchases, config)
+        clf_ex = clf_explainer.explain(X)
+        reg_ex = reg_explainer.explain(X) if pred[target].any() else None
+    else:
+        print("(the classifier is an ensemble of several models: no SHAP reasons are shown)")
     for i, ((_, row), (_, raw)) in enumerate(zip(pred.iterrows(), purchases.iterrows())):
         history = raw.get("prior_purchase_count")
         kind = "new customer" if pd.isna(history) or history == 0 else f"returning customer, {int(history)} earlier purchases"
@@ -69,6 +73,8 @@ def run(args, config: dict) -> None:
         else:
             print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
 
+        if not explained:
+            continue
         average = float(to_probability(clf_ex.base[i], clf_ex.scale))
         print(f"  why the decision (SHAP, {clf_ex.scale} scale; the average purchase scores {average:.1%}):")
         for n, r in enumerate(reasons(clf_ex, i, 3), start=1):
