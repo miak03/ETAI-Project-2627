@@ -16,6 +16,3 @@ results/
 
 # Local reference files (not part of the repo)
 RULES.md
-
-# Exploration / decision notebooks and their result files (kept locally for now)
-notebooks/
