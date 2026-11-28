@@ -268,6 +268,23 @@ Following the Week 9 class (change one thing about the problem and see which ass
 - **Averaging regressors:** linear + Ridge is the best on the hold-out (RMSE 2,302), but the gain over linear alone is small (p = 0.24). Averaging in tree models costs about 260 EUR on the hold-out, so we did not add an ensemble option for the regressor.
 - **Ranking for prioritising big spenders:** every regressor puts 54-56% of the hold-out's real spend in its top 20% of customers (Spearman 0.66-0.70), so the choice of regressor matters little for that use.
 
+## Missing values: what the evidence says
+
+Following the Week 10 class, we made the numeric imputer a setting (`preprocessing.numeric_strategy`: `median`, `mean`, `knn`, `iterative` = MICE, `random_forest` = missForest) and tested it in `notebooks/missing_values.ipynb`:
+
+- **Most of our gaps are structural.** For the history columns, 94-100% of the gaps sit on customers with fewer than three earlier purchases: a first purchase has no "days since the previous one", so there is no true value to guess. These gaps carry strong signal (return rate 0.33-0.38 when missing, 0.58-0.71 when present). Deleting the rows with a gap would remove half of the training data, and a deployed model can't delete a purchase anyway.
+- **The label trap is large on our data:** filling the gaps with the mean of the same class raises CV ROC-AUC from 0.788 to 0.840 (logistic regression) and from 0.784 to 0.946 (HistGradientBoosting). Our imputers learn only from the features, inside each fold.
+- **missForest guesses hidden values best** (22-78% of the median's error), **but no imputer improves the models**: every difference is non-significant (p ≥ 0.62), and the median gives the best hold-out F1 for both classifiers. Multiple imputation (five MICE datasets, five models averaged) gives nothing either. The useful information is that the value is missing, which the models already get from `prior_purchase_count`. **We keep the median.**
+
+## Predicting new purchases
+
+`python main.py predict` (test.csv) and `python main.py client` (`--id`, `--file` or `--json`) load the saved models and never retrain. Every row that goes in gets one prediction out (`notebooks/predicting_new_purchases.ipynb`, `tests/test_new_data.py`):
+
+- New purchases are cleaned with the same row-wise rules as training, and no row is dropped (duplicates included).
+- Text in a numeric column (`"?"`, `"n/a"`, an empty string) becomes a gap that the saved imputer fills; categories never seen in training are handled by the encoders.
+- A file without a column the models need stops with a clear message naming it.
+- The library versions are saved in each model bundle, and loading a model warns when the installed versions differ.
+
 ## Threshold, metrics and robustness: what the evidence says
 
 We tested this in `notebooks/metrics_and_threshold.ipynb` (tuned models; each threshold rule is backtested over time: it sees only earlier folds and is scored on the next period, then on the hold-out):

@@ -95,7 +95,11 @@ preprocessing:
   # for logistic regression, and trees don't depend on either (notebooks/preprocessing_and_cross_validation.ipynb).
   encoder: "target"
   scaler: "robust"
-  numeric_strategy: "median"
+  numeric_strategy: "median"      # median | mean | knn | iterative (MICE) | random_forest (missForest); notebooks/missing_values.ipynb
+  knn_neighbors: 5                # knn
+  imputer_max_iter: 10            # iterative: rounds over the columns
+  imputer_forest_iter: 3          # random_forest: rounds (each round grows one forest per column with gaps, so it is slow)
+  imputer_n_estimators: 20        # random_forest: trees per column
   # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
   categorical_strategy: "constant"
   categorical_fill_value: "missing"

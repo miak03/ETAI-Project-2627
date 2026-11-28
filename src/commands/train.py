@@ -24,7 +24,7 @@ from pathlib import Path
 from src.calibration import calibrated_threshold, fit_calibrator
 from src.config import config_hash
 from src.experiment import assess_classifier, assess_ensemble, assess_regressor, kept_features, refit, setup_classification, setup_regression
-from src.results import load_model, save_model, save_run, save_scores
+from src.results import library_versions, load_model, save_model, save_run, save_scores
 from src.selection import select_model
 
 
@@ -61,6 +61,7 @@ def train(task: str, config: dict) -> None:
     calibration = None if regression else config.get("calibration", {}).get("method")
     bundle = {
         "task": task, "model": model, "config_hash": config_hash(config), "pipeline": pipeline, "trained_at": datetime.now().isoformat(timespec="seconds"),
+        "versions": library_versions(),             # checked by load_model (a model should be loaded with the versions it was saved with)
         "training_rows": len(ctx["X"]), "best_params": result["best_params"], "kept_features": kept_features(pipeline),     # read from the REFIT pipeline (the feature selection is refit on all rows)
         "kept_features_assessment": result["kept"],  # what the assessment run (training part only) kept
         "holdout": result["holdout"],

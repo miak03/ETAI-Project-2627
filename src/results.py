@@ -19,11 +19,33 @@ def save_model(bundle, path) -> None:
     joblib.dump(bundle, path)
 
 
+def library_versions() -> dict:
+    """Versions of the libraries a saved model depends on (stored in the bundle by `train`)."""
+    import platform
+    import numpy, pandas, sklearn, xgboost, lightgbm
+    return {"python": platform.python_version(), "numpy": numpy.__version__, "pandas": pandas.__version__,
+            "scikit-learn": sklearn.__version__, "xgboost": xgboost.__version__, "lightgbm": lightgbm.__version__}
+
+
 def load_model(path):
-    """Load a bundle saved by save_model; a clear error if `train` hasn't been run yet."""
+    """Load a bundle saved by save_model; a clear error if `train` hasn't been run yet.
+
+    A model should be loaded with the library versions it was saved with (Week 10 class): if they differ, a
+    warning names them, so a strange prediction can be traced back to a version change.
+    """
     if not Path(path).exists():
         raise FileNotFoundError(f"{path} not found. Train it first: python main.py train --task <task>")
-    return joblib.load(path)
+    bundle = joblib.load(path)
+    saved = bundle.get("versions") if isinstance(bundle, dict) else None
+    if saved:
+        now = library_versions()
+        changed = {k: (v, now.get(k)) for k, v in saved.items() if now.get(k) != v}
+        if changed:
+            import warnings
+            warnings.warn(f"{path} was saved with other library versions: "
+                          + ", ".join(f"{k} {old} (now {new})" for k, (old, new) in changed.items())
+                          + ". Retrain it (python main.py train) if predictions look wrong.", stacklevel=2)
+    return bundle
 
 
 def save_run(results_dir: str, run: str, report_text: str) -> str:
