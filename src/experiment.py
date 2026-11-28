@@ -239,7 +239,7 @@ def assess_ensemble(ctx: dict, log=print) -> dict:
     Each member may override preprocessing settings (`ensemble.preprocessing`, e.g. ordinal encoding for the
     trees). The ensemble's out-of-fold and hold-out probabilities are the members' means; its threshold is the
     F1-optimal one of the out-of-fold probabilities, or of the out-of-fold and hold-out probabilities pooled
-    (`ensemble.pool_holdout_threshold`, W7: the hold-out is the period closest to the test set). Returns the same
+    (`ensemble.pool_holdout_threshold`; the hold-out is the period closest to the test set, see notebooks/metrics_and_threshold.ipynb). Returns the same
     keys as `assess_classifier`; the pipeline is a MeanEnsemble of the members fitted on the training part
     (`refit` refits it on every row).
     """

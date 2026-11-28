@@ -15,7 +15,7 @@ row and saved with what prediction needs (threshold, log target, model name) to 
 With model / regression.model = "auto" every model of the task is assessed (as `compare` does),
 the winner is picked by the `selection` rule in config.yaml and only the winner is refit and saved.
 A model name instead pins that model (only it is assessed). model = "ensemble" (classification) assesses
-the `ensemble.members` and saves the mean of their probabilities (notebooks/combine_and_confirm.ipynb).
+the `ensemble.members` and saves the mean of their probabilities (notebooks/combining_models.ipynb).
 """
 import time
 from datetime import datetime

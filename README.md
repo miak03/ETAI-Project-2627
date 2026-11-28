@@ -189,21 +189,21 @@ The `test.csv` rows are *later* purchases (they start 98 days after the training
 - Rows are sorted by `purchase_date`. The latest 20% is the internal held-out test.
 - Cross-validation is an expanding window with `cv.n_splits` folds: fold *i* trains on all purchases before `cut_i − cv.gap_days` (98 days) and validates on the period after `cut_i`. A fold never trains on purchases whose 90-day label window overlaps its validation period.
 - The held-out test gets the same gap: the 98 days before it are dropped from the training side.
-- Why this design (`notebooks/w4_preprocessing_cv.ipynb`): on the same training part, random stratified and customer-group folds estimate ROC-AUC 0.034-0.036 below the hold-out (they validate on a mix of all years, while the hold-out, like the Kaggle test, is the latest period), the date folds with the 98-day gap come closest (0.011 below), and every design ranks the models the same way. Gaps from 0 to 365 days change the estimate by less than one fold standard deviation; 98 days is kept because it is the train.csv → test.csv gap and covers the 90-day labels. Fitting the preprocessing outside the folds would leak (tiny here, because the target encoder cross-fits); the pipeline fits it inside every fold.
+- Why we chose this design (`notebooks/preprocessing_and_cross_validation.ipynb`): on the same training part, random stratified and customer-group folds estimated ROC-AUC 0.034-0.036 below the hold-out (they validate on a mix of all years, while the hold-out, like the Kaggle test, is the latest period), the date folds with the 98-day gap came closest (0.011 below), and every design ranked the models the same way. Gaps from 0 to 365 days changed the estimate by less than one fold standard deviation; we kept 98 days because it is the train.csv → test.csv gap and covers the 90-day labels. Fitting the preprocessing outside the folds would leak (only slightly here, because the target encoder cross-fits); our pipeline fits it inside every fold.
 - The same folds are used for the Optuna tuning and for the out-of-fold predictions (which set the F1-optimal threshold). `assess` prints the date range and row count of every fold.
 - Besides the plain scores, the out-of-fold and held-out predictions are also reported weighted by `1 / (rows of the customer)` and without the 10 biggest customers (`evaluation.top_customers`), because a few customers hold a large share of the rows. Optional training weights `1 / (rows of the customer)` are available with `training.customer_weighting` (on by default, see below).
 
 ## Cleaning (summary)
 
-Implemented in `clean_data` and configured in `config.yaml`; rationale in `notebooks/miguel_eda.ipynb` and `notebooks/w3_cleaning.ipynb` (missingness mechanisms, consistency rules, duplicates, multicollinearity, and an ablation of every rule):
+Implemented in `clean_data` and configured in `config.yaml`. We explain the reasons in `notebooks/miguel_eda.ipynb` and `notebooks/data_cleaning.ipynb` (missingness mechanisms, consistency rules, duplicates, multicollinearity, and an ablation of every rule):
 
 - Training data only: exact duplicate rows and rows where every feature is null are dropped (the 10 duplicates are all blank rows, as the cleaning report shows). `test.csv` rows are never dropped.
 - `prior_mean_purchase_value` is recomputed as `prior_total_spend / prior_purchase_count` where it is inconsistent (corrupted, 1e9 placeholders or sign-flipped); this uses only the row itself, so it also applies to the test rows.
 - Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` (`spend_365d` excludes the current purchase); `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
 - Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
 - Missing history values are recovered from exact identities of the same row (`derive_columns`, run last, only fills): `days_since_previous_purchase = tenure − mean gap × (prior purchases − 1)` and the reverse for `prior_mean_gap_days`, `spend_365d = spend_180d` when no purchase fell between 180 and 365 days ago (or `= prior_total_spend` when every prior purchase is in the year), `prior_max_purchase_value = prior_total_spend` with one prior purchase. Each identity holds on every row where it can be checked; it recovers ~500 training and ~70 test values.
-- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` is dropped the same way (see below; also found by the VIF check in `notebooks/w3_cleaning.ipynb`).
-- The ablation in `notebooks/w3_cleaning.ipynb` shows no cleaning rule changes the score beyond fold noise: the rules are kept because they fix values that are wrong, and the recovery step is the best variant for the tree models.
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` is dropped the same way (see below; we also found it with the VIF check in `notebooks/data_cleaning.ipynb`).
+- Our ablation in `notebooks/data_cleaning.ipynb` shows that no cleaning rule changes the score beyond fold noise: we keep the rules because they fix values that are wrong, and the recovery step is the best variant for the tree models.
 - `commercial_zone` and `payment_type` are **not** dropped: they are kept as features, and levels unseen in training (21% of test rows are in zones unseen in train) become `"other"`.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
 
@@ -229,32 +229,52 @@ Because `train` now tunes all five models of both tasks, it takes about 9 minute
 
 ## Tuning and ensembles: what the evidence says
 
-From `notebooks/w5_w6_tuning_ensembles.ipynb` (same date-gap folds, 30 Optuna trials per model):
+We tested this in `notebooks/tuning_and_ensembles.ipynb` (same date-gap folds, 30 Optuna trials per model):
 
-- Tuning adds 0.02-0.05 CV ROC-AUC to the tree models (it closes their overfitting gap, train − validation from ~0.22 to 0.02-0.04) and 0.003 to logistic regression. The best trial is found by trial 28 at the latest, and trials 21-30 add at most 0.0013, so 30 trials are enough.
+- Tuning adds 0.02-0.05 CV ROC-AUC to the tree models (it closes their overfitting gap, train − validation, from ~0.22 to 0.02-0.04) and 0.003 to logistic regression. The best trial is found by trial 28 at the latest, and trials 21-30 add at most 0.0013, so we consider 30 trials enough.
 - Every model's tuning chose `select__min_votes = 1`, the lowest allowed value: the models want more features than the `VoteSelector` keeps by default.
-- Nested CV: the tuned CV score is optimistic by 0.004 (logistic regression) and 0.014 (HistGradientBoosting); the ranking is unchanged.
-- AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`) were tuned and compared too: statistically tied with the five models on CV F1 and weaker on the hold-out, so they are not in the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
-- A random-forest search space following W6 (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
+- Nested CV shows that the tuned CV score is optimistic by 0.004 (logistic regression) and 0.014 (HistGradientBoosting); the ranking doesn't change.
+- We also tuned and compared AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`). They are statistically tied with our five models on CV F1 and weaker on the hold-out, so we did not add them to the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
+- The random-forest search space from the Week 6 class (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
 
 ## Feature selection: what the evidence says
 
-From `notebooks/w8_feature_selection.ipynb` (the five models re-tuned with selection off, same folds, trials and seed):
+We tested this in `notebooks/feature_selection.ipynb` (the five models re-tuned with selection off, same folds, trials and seed):
 
-- With vs without the `VoteSelector`: tied. CV F1 changes by at most ±0.001 (every p ≥ 0.86), and CV ROC-AUC by 0.000 to +0.005 without it (p ≥ 0.19). For the average of the four models, removing selection lowers backtest F1 (0.758 → 0.755) and hold-out F1 (0.797 → 0.792). The selector stays: it keeps about 27 of 51 features at no cost.
+- With vs without the `VoteSelector`: tied. CV F1 changes by at most ±0.001 (every p ≥ 0.86), and CV ROC-AUC by 0.000 to +0.005 without it (p ≥ 0.19). For the average of the four models, removing selection lowers backtest F1 (0.758 → 0.755) and hold-out F1 (0.797 → 0.792). We keep the selector: it keeps about 27 of 51 features at no cost.
 - `SelectKBest` (F-test, k = 15) and `SelectFromModel` (RF importance) are 0.003-0.009 F1 behind the `VoteSelector`.
-- Stability: at `min_votes = 1`, 17 features are kept in every fold; at 2, only 3; at 3, only 1. So `feature_selection.min_votes` is now **1** (tuning already chose 1 for every model; this only changes runs with tuning off).
-- 20 added pure-noise columns cost 0.004-0.015 AUC without a selector, and the `VoteSelector` gives every one of them 0 votes. It's insurance for features added later.
-- A custom scaler, `LogRobustScaler` (`preprocessing.scaler: log_robust`), applies a signed log to the skewed columns before the robust scaling (`notebooks/w8b_log_robust_scaler.ipynb`). It ties with `robust`: CV F1 changes by at most ±0.002 (p ≥ 0.38), but hold-out F1 is lower for all four ensemble models. The 1-99% clipping already removes most of what the log would fix. It's kept as an option; the config stays on `robust`.
-- XGBoost with the course's `gamma` and `reg_alpha` brakes: +0.003 CV F1 (p = 0.55), -0.001 backtest F1. Not added.
+- Stability: at `min_votes = 1`, 17 features are kept in every fold; at 2, only 3; at 3, only 1. So we set `feature_selection.min_votes` to **1** (tuning already chose 1 for every model; this only changes runs with tuning off).
+- 20 added pure-noise columns cost 0.004-0.015 AUC without a selector, and the `VoteSelector` gives every one of them 0 votes. We see it as insurance for features we might add later.
+- Following a suggestion from our practical teacher, we wrote a custom scaler, `LogRobustScaler` (`preprocessing.scaler: log_robust`), which applies a signed log to the skewed columns before the robust scaling (`notebooks/custom_scaler.ipynb`). It ties with `robust`: CV F1 changes by at most ±0.002 (p ≥ 0.38), but hold-out F1 is lower for all four ensemble models. The 1-99% clipping already removes most of what the log would fix. We keep it as an option; the config stays on `robust`.
+- XGBoost with the `gamma` and `reg_alpha` brakes from the Week 8 class: +0.003 CV F1 (p = 0.55), -0.001 backtest F1. We did not add them.
+
+## Averaging the classifiers: the ensemble option
+
+In `notebooks/combining_models.ipynb` we tested the small gains of our earlier notebooks together, against the logistic regression that `auto` deploys:
+
+- Every way of combining the four tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) beats the single logistic regression in the folds, the backtest and the hold-out. The F1 gains aren't significant on 5 folds, but they agree everywhere.
+- The variant we chose: the plain mean of the four models' probabilities, with ordinal encoding for the three tree models. CV ROC-AUC goes from 0.788 to 0.794 (p = 0.016), backtest F1 from 0.752 to 0.757, hold-out F1 from 0.794 to 0.801, and the F1 spread across folds drops from 0.024 to 0.017. Rank averaging ties with it; stacking gives the random forest a negative weight and is no better.
+- It is available as `model: "ensemble"` (config block `ensemble`; `src/model.py` `MeanEnsemble`), with its threshold chosen on the out-of-fold and hold-out probabilities pooled. **It is not the default yet**: `explain` and the client's decision reasons need one model, so we still have to decide as a group whether to adopt it.
+
+## The spend regressor: what carries over from the classifier
+
+Following the Week 9 class (change one thing about the problem and see which assumptions break), in `notebooks/spend_regression.ipynb` we tuned every regressor as `train` tunes it, then made one change at a time against its tuned baseline. Our reports `reports/REGRESSOR_BIAS.md` and `reports/EXPECTED_SPEND.md` cover the log target, the bias corrections and how the spend is combined with the classifier.
+
+- **Customer weighting doesn't carry over:** it worsens every regressor (CV RMSE +160 to +1,240 EUR). It shrinks the frequent customers, who are the big spenders, while RMSE in EUR is dominated by them. Our regressor correctly has it off.
+- **Feature selection carries over:** on is better than off for every regressor. The best `min_votes` depends on the model and tuning chooses it; `min_votes` 2 stays the regression default.
+- **Ordinal encoding for trees doesn't carry over:** CV RMSE is worse for all four tree models (not significant).
+- **Trees vs linear:** tied in the CV, but every tree model is about 400 EUR worse on the hold-out (RMSE 2,690-2,750 against 2,320). Spending grows over time, and a tree can't predict beyond what it saw in training, while a linear model extrapolates. So linear regression, which `auto` picks, is the right choice.
+- **Ridge (a new candidate we added):** CV RMSE 2,046 against 2,127 EUR (p = 0.40) and a better ranking in every fold, but tied on the hold-out. The one-standard-error rule still picks linear regression, so it changes nothing deployed.
+- **Averaging regressors:** linear + Ridge is the best on the hold-out (RMSE 2,302), but the gain over linear alone is small (p = 0.24). Averaging in tree models costs about 260 EUR on the hold-out, so we did not add an ensemble option for the regressor.
+- **Ranking for prioritising big spenders:** every regressor puts 54-56% of the hold-out's real spend in its top 20% of customers (Spearman 0.66-0.70), so the choice of regressor matters little for that use.
 
 ## Threshold, metrics and robustness: what the evidence says
 
-From `notebooks/w7_metrics_threshold.ipynb` (tuned models, threshold rules backtested over time: each rule sees only earlier folds and is scored on the next period, then on the hold-out):
+We tested this in `notebooks/metrics_and_threshold.ipynb` (tuned models; each threshold rule is backtested over time: it sees only earlier folds and is scored on the next period, then on the hold-out):
 
-- A tuned F1 threshold is worth 0.02-0.05 F1 over a fixed 0.5, more than the difference between any two tuned models. No tuned rule (all folds, last 2 folds, plateau centre, prior shift to the latest rate) is reliably better than the current `threshold.method: all`; the "recent" rules follow the last CV fold, which has the lowest return rate (0.50), and lose on the hold-out (0.60).
-- `class_weight="balanced"` stays (slightly better F1 even with a tuned threshold); tuning on average precision instead of ROC-AUC gives nothing; moving the CV cuts by ±45 days changes the estimates by ≤ 0.008 and not the ranking.
-- Averaging the probabilities of the four strongest tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) ties for the best F1 and is the least sensitive to the threshold rule; it is a candidate for the final model (open group decision: it needs the explanations to cover four members).
+- A tuned F1 threshold is worth 0.02-0.05 F1 over a fixed 0.5, more than the difference between any two tuned models. No tuned rule (all folds, last 2 folds, plateau centre, prior shift to the latest rate) is reliably better than our current `threshold.method: all`; the "recent" rules follow the last CV fold, which has the lowest return rate (0.50), and lose on the hold-out (0.60).
+- We keep `class_weight="balanced"` (slightly better F1 even with a tuned threshold); tuning on average precision instead of ROC-AUC gives nothing; moving the CV cuts by ±45 days changes the estimates by ≤ 0.008 and not the ranking.
+- Averaging the probabilities of the four strongest tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) ties for the best F1 and is the least sensitive to the threshold rule. We followed this up in `notebooks/combining_models.ipynb` (see the ensemble option above).
 - Under the current rule every candidate predicts 78-80% of the Kaggle test purchases to return.
 
 ## Nested cross-validation (optional)
@@ -292,7 +312,7 @@ Everything is driven by `config.yaml`. The sections:
 | Section | What it sets |
 |---|---|
 | `data` | paths, `target`, `drop_columns`, `non_negative_columns`, the optional `clientes.csv` join |
-| `preprocessing` | encoder (`target` / `onehot` / `ordinal` / `count`) and scaler (`robust` / `standard` / `minmax` / `none`), imputation strategies, rare-level grouping, winsorize percentiles (1–99%); the choice is tested in `notebooks/w4_preprocessing_cv.ipynb` |
+| `preprocessing` | encoder (`target` / `onehot` / `ordinal` / `count`) and scaler (`robust` / `standard` / `minmax` / `none`), imputation strategies, rare-level grouping, winsorize percentiles (1–99%); the choice is tested in `notebooks/preprocessing_and_cross_validation.ipynb` |
 | `feature_engineering` | the row-wise features (ratio / product / indicator) |
 | `feature_selection` | `VoteSelector` (min votes of RF + GBM + L1) |
 | `cv` | temporal folds, classification metrics, tuning metric (`selection_metric`: `roc_auc`) |

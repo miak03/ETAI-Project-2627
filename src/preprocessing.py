@@ -85,7 +85,7 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
         df.loc[df[col] < 0, col] = np.nan
 
     # Recover missing values that are fully determined by other columns of the same row (identities that
-    # hold exactly on every row where both sides are known; checked in notebooks/w3_cleaning.ipynb). Runs
+    # hold exactly on every row where both sides are known; checked in notebooks/data_cleaning.ipynb). Runs
     # last, so values the rules above set to missing can be recovered too. Only fills, never overwrites.
     stats["derived_values"] = {}
     for rule in data_config.get("derive_columns", []):
@@ -198,7 +198,7 @@ class LogRobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
 
 
 # Scalers and encoders by name (config.yaml -> preprocessing.scaler / preprocessing.encoder), as in the practical
-# pipeline. The choice was tested on the date-gap folds in notebooks/w4_preprocessing_cv.ipynb.
+# pipeline. The choice was tested on the date-gap folds in notebooks/preprocessing_and_cross_validation.ipynb.
 _SCALERS = {"none": lambda: "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler,
             "log_robust": LogRobustScaler}
 _ENCODERS = {

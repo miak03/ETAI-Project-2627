@@ -23,7 +23,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Fix data errors — `clean_data` in `src/preprocessing.py` (train only: drops duplicates and the 65 blank rows; all rows: recomputes the corrupted `prior_mean_purchase_value` from total/count, nulls impossible negatives, recovers missing history values from row identities — `derive_columns`); drops `random_noise`, `Total Liquido`, `Total a Pagar` (`commercial_zone` and `payment_type` are kept, unseen levels → `"other"`); categoricals get a `"missing"` level and levels < 30 rows are grouped into `"other"`.
 - ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
 - ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, on).
-- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2 and `notebooks/w3_cleaning.ipynb` (verdict table + ablation).
+- ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2 and `notebooks/data_cleaning.ipynb` (verdict table + ablation).
 - ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points

@@ -18,7 +18,7 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.feature_selection import SelectorMixin
-from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression
+from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.random_projection import SparseRandomProjection
 from sklearn.tree import DecisionTreeClassifier
@@ -31,7 +31,7 @@ from src.preprocessing import build_preprocessor
 class ObliqueTree(ClassifierMixin, BaseEstimator):
     """A decision tree that splits on `n_components` random sparse linear combinations of the features.
 
-    Each split is then a slanted hyperplane instead of an axis-parallel cut (W6). The projection is drawn
+    Each split is then a slanted hyperplane instead of an axis-parallel cut (Week 6 class). The projection is drawn
     once per tree (`random_state`), so a bagged forest of these gets different directions per tree.
     `sample_weight` reaches the tree, so customer-weighted training works through the bagging.
     """
@@ -64,7 +64,7 @@ class ObliqueTree(ClassifierMixin, BaseEstimator):
 
 
 def oblique_random_forest(n_estimators: int = 100, random_state=None, n_jobs=None, **tree_params):
-    """W6 oblique forest: bagging of ObliqueTree (bootstrap rows, random directions per tree).
+    """Oblique random forest (Week 6 class): bagging of ObliqueTree (bootstrap rows, random directions per tree).
 
     `tree_params` go to every tree; tuned as `model__estimator__<param>`.
     """
@@ -73,7 +73,7 @@ def oblique_random_forest(n_estimators: int = 100, random_state=None, n_jobs=Non
 
 
 def adaboost(max_depth: int = 1, **params):
-    """W6 AdaBoost over decision trees of depth `max_depth` (1 = stumps); tuned as `model__estimator__max_depth`."""
+    """AdaBoost (Week 6 class) over decision trees of depth `max_depth` (1 = stumps); tuned as `model__estimator__max_depth`."""
     return AdaBoostClassifier(estimator=DecisionTreeClassifier(max_depth=max_depth), **params)
 
 
@@ -87,10 +87,12 @@ _MODELS = {
     "HistGradientBoostingClassifier": HistGradientBoostingClassifier,
     "XGBClassifier": XGBClassifier,
     "LGBMClassifier": LGBMClassifier,
-    "AdaBoost": adaboost,                            # W6: functions work in the registry like classes
+    "AdaBoost": adaboost,                            # functions work in the registry like classes
     "ObliqueRandomForest": oblique_random_forest,
     # regression
     "LinearRegression": LinearRegression,
+    "Ridge": Ridge,                                  # regularised linear regression (tested in notebooks/spend_regression.ipynb)
+    "ElasticNet": ElasticNet,
     "RandomForestRegressor": RandomForestRegressor,
     "HistGradientBoostingRegressor": HistGradientBoostingRegressor,
     "XGBRegressor": XGBRegressor,
@@ -199,7 +201,7 @@ class MeanEnsemble(ClassifierMixin, BaseEstimator):
     `members` is a list of (name, pipeline). Each member keeps its own preprocessing (e.g. ordinal encoding for
     the trees), feature selection, customer weighting and tuned hyperparameters; `fit` refits every member on
     the same rows, `predict_proba` averages them row by row (each test row on its own, never across rows).
-    Tested in notebooks/combine_and_confirm.ipynb: the mean of four tuned models beat the single logistic
+    We tested it in notebooks/combining_models.ipynb: the mean of four tuned models beat the single logistic
     regression in the folds, the backtest and the hold-out; rank averaging and stacking were no better.
     """
 
