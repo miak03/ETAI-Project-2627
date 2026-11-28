@@ -50,8 +50,11 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
 | `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
 | `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
+| `src/history.py` | Purchase history of a customer (summary, purchase list, first-purchase context), shared by `client` and the dashboard. |
+| `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
-| `reports/` | Tracked write-ups: `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
+| `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
+| `reports/` | Tracked write-ups: `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
@@ -111,6 +114,8 @@ python main.py train --task classification      # only one task (classification 
 python main.py predict                          # Kaggle submission + spend predictions for test.csv
 python main.py client --id 10000006             # one purchase from test.csv
 python main.py client --file new_purchase.csv   # purchase(s) with the columns of test.csv
+python main.py client --id 10000006 --history all   # list all of the customer's purchases (default: the last 10; --history 25 = the last 25)
+python main.py client --id 10000006 --since 2025    # only the customer's purchases from 2025 on
 python main.py client --json '{"customer_id": 519184, "Total Bruto": 582.05, "prior_purchase_count": 122}'
 python main.py compare                          # all classifiers, same folds, comparison + paired t-test
 python main.py compare --task regression        # all regressors
@@ -118,6 +123,7 @@ python main.py compare --models xgboost lightgbm
 python main.py assess --model xgboost           # assess one classifier (a name; "auto" is only for train)
 python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
+python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines, big-spender and missing-spend checks -> reports/EXPECTED_SPEND.md
 python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
 python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
@@ -137,6 +143,31 @@ Outputs:
 
 The regression model is trained only on customers who actually returned, so `predict` and `client`
 apply it only to the purchases the classifier predicts will return (the others get an expected spend of 0).
+
+## Purchase history in the client and the dashboard
+
+Looking up one customer also shows that customer's past purchases, so the prediction can be judged (`src/history.py`, used by both). The history is built from every purchase row on file for the customer
+(`train.csv` and `test.csv`, cleaned like the model inputs, sorted by date, feature columns only, never the labels) and shows the date, gross amount, discount (global + line), payment type and region
+of each purchase before the one being scored.
+
+- **Known customer** (earlier purchases on file): a summary (number of purchases, total gross amount and discount, average gap between purchases in days, first and last purchase date) and the purchase list.
+  In the terminal the last 10 purchases are listed (`--history all`, `--history N`, `--since YEAR` change that); in the dashboard a choice of *last year / last 3 years / all / custom range*
+  (relative to the date of the purchase). The number on file can be smaller than the `prior_purchase_count` of the customer record, which counts purchases outside our files too; the output says so.
+- **New customer** (no earlier purchase): one line, "First purchase, no history."
+- **High-volume first purchase** (gross amount at or above the quantile `history.high_volume_first_purchase_quantile`, 0.90, of the first-purchase amounts of the training data): the line is followed by
+  the details of the purchase (date, amount, discount, payment type, region), how **similar first-time buyers** of the training data behaved (same region **and** same amount quartile: group size, % who
+  returned within 90 days, median `spend_next_90d` of those who returned; with fewer than `history.min_similar_group` (30) customers it falls back to the same quartile in any region, then to all first-time
+  buyers, and says which group was used) and the model's top reasons (SHAP), shown prominently.
+
+Example (`python main.py client --id 10003146`, a high-volume new customer):
+
+```
+  Purchase history of this customer
+    First purchase, no history. HIGH-VOLUME first purchase (amount in the top 10% of first purchases, >= 1,695.69 EUR):
+      this purchase: 2026-04-14, gross 3,752.06 EUR, discount 732.05 EUR, payment Maybe Tomorrow Payment 2, region Region RG9: ...
+      similar first-time buyers in the training data: all first-time buyers in the same amount quartile (Q4), 151 customers  [fallback: ...]
+        42.4% returned within 90 days; median spend of those who returned: 766.67 EUR
+```
 
 ## Explaining the models
 

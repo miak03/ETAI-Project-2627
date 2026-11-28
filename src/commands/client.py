@@ -15,9 +15,10 @@ import json
 import pandas as pd
 
 from src.data import load_data
-from src.explain import LOG_SPEND, PROBABILITY, build_explainers, reason_text, reasons, scoring_X, to_probability
+from src.history import describe, first_time_buyers, history_lines, load_history_table, purchase_from_row, settings
+from src.explain import LOG_SPEND, PROBABILITY, ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
 from src.calibration import calibrated_threshold, format_probability_pair
-from src.predict import calibrated_probability, load_models, predict_purchases
+from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases
 
 
 def read_purchase(args, config: dict) -> pd.DataFrame:
@@ -37,6 +38,8 @@ def add_arguments(parser) -> None:
     source.add_argument("--id", type=int, help="ID of a purchase in test.csv")
     source.add_argument("--file", help="CSV with the purchase(s), columns as in test.csv")
     source.add_argument("--json", help="one purchase as a JSON object")
+    parser.add_argument("--history", default=None, metavar="N|all", help="purchases of the customer to list: the last N (default: history.default_last_n) or all")
+    parser.add_argument("--since", type=int, default=None, metavar="YEAR", help="list only the customer's purchases from this year on")
 
 
 def run(args, config: dict) -> None:
@@ -45,14 +48,22 @@ def run(args, config: dict) -> None:
     pred = predict_purchases(purchases, config, classifier, regressor)
 
     target, spend = config["data"]["target"], config["regression"]["target"]
-    explained = classifier["model"] != "ensemble"      # SHAP reasons need one model; the ensemble has several
+    X = scoring_X(purchases, config)
+    cleaned_rows = model_inputs(purchases, config)[0].reset_index(drop=True)
+    cfg_history = settings(config)
+    last_n = None if args.history == "all" else (int(args.history) if args.history else cfg_history["default_last_n"])
+    if args.since is not None and args.history is None:
+        last_n = None                        # --since alone lists every purchase from that year on
+    history_table, firsts = load_history_table(config), first_time_buyers(config)
+    explained = classifier["model"] != "ensemble"      # SHAP decision reasons need one classifier; the ensemble has several
     if explained:
         clf_explainer, reg_explainer = build_explainers(config, classifier, regressor)
-        X = scoring_X(purchases, config)
         clf_ex = clf_explainer.explain(X)
-        reg_ex = reg_explainer.explain(X) if pred[target].any() else None
     else:
-        print("(the classifier is an ensemble of several models: no SHAP reasons are shown)")
+        print("(the classifier is an ensemble of several models: no SHAP reasons for the decision; the spend reasons are shown)")
+        cfg = config.get("explain", {})
+        reg_explainer = ModelExplainer(regressor, background_rows(config, "regression", cfg.get("background_size", 200), cfg.get("seed", 42)))
+    reg_ex = reg_explainer.explain(X) if pred[target].any() else None
     for i, ((_, row), (_, raw)) in enumerate(zip(pred.iterrows(), purchases.iterrows())):
         history = raw.get("prior_purchase_count")
         kind = "new customer" if pd.isna(history) or history == 0 else f"returning customer, {int(history)} earlier purchases"
@@ -73,12 +84,18 @@ def run(args, config: dict) -> None:
         else:
             print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
 
-        if not explained:
-            continue
-        average = float(to_probability(clf_ex.base[i], clf_ex.scale))
-        print(f"  why the decision (SHAP, {clf_ex.scale} scale; the average purchase scores {average:.1%}):")
-        for n, r in enumerate(reasons(clf_ex, i, 3), start=1):
-            print(f"    {n}. {reason_text(r, clf_ex.scale, 'classification')}")
+        decision_reasons = ([f"{n}. {reason_text(r, clf_ex.scale, 'classification')}" for n, r in enumerate(reasons(clf_ex, i, 3), start=1)]
+                            if explained else [])
+        desc = describe(history_table, firsts, purchase_from_row(cleaned_rows.iloc[i], config), cfg_history)
+        print("\n  Purchase history of this customer")
+        high_volume_new = desc["kind"] == "new" and desc.get("high_volume")
+        for line in history_lines(desc, last_n=last_n, since_year=args.since, reason_lines=decision_reasons if high_volume_new else None):
+            print("    " + line)
+        if explained and not high_volume_new:    # (for a high-volume first purchase the reasons are in the block above)
+            average = float(to_probability(clf_ex.base[i], clf_ex.scale))
+            print(f"\n  why the decision (SHAP, {clf_ex.scale} scale; the average purchase scores {average:.1%}):")
+            for line in decision_reasons:
+                print(f"    {line}")
         if row[target]:
             print(f"  why this spend (SHAP on the {reg_ex.scale} scale; x1.00 = no effect on the spend):")
             for n, r in enumerate(reasons(reg_ex, i, 3), start=1):

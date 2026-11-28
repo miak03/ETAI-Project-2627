@@ -37,9 +37,8 @@ def train(task: str, config: dict) -> None:
     assess = assess_regressor if regression else assess_classifier
     output = config["output"]
 
-    selection, reports = None, []
+    selection, reports, results = None, [], []
     if setting == "auto":
-        results = []
         for model_cfg in listed:
             print(f"--- assessing {model_cfg['name']} ---", flush=True)
             result = assess(ctx, model_cfg["name"])
@@ -56,6 +55,7 @@ def train(task: str, config: dict) -> None:
         # "ensemble": the mean of the `ensemble.members` (classification only, config `ensemble`)
         result = assess_ensemble(ctx) if setting == "ensemble" and not regression else assess(ctx, model)
         reports.append(result["report"])
+        results = [result]
     pipeline = refit(ctx, result)
 
     calibration = None if regression else config.get("calibration", {}).get("method")
@@ -69,9 +69,15 @@ def train(task: str, config: dict) -> None:
         "calibrated_threshold": None,   # set below, once the calibrator exists
         "calibrator": fit_calibrator(calibration, result["oof"], ctx["y_train"]) if calibration else None,   # on the OOF of the training part
         "log_target": result["log_target"] if regression else None,
+        "bias_correction": result["bias_correction"] if regression else None,   # regression.bias_correction, with its factor:
+        "bias_factor": result["bias_factor"] if regression else None,           # estimated on the out-of-fold predictions of the training part
         "selection_rule": selection["rule"] if selection else f"pinned: {model}",
         "selection_table": selection["table"] if selection else None,
         "selection_why": selection["why"] if selection else None,
+        # per-fold CV scores of every assessed model (date-gap folds): the selection metric, and F1 at the model's own
+        # out-of-fold threshold for the classifier; for paired comparisons between runs
+        "cv_fold_scores": {r["name"]: {"selection_metric": [float(v) for v in r["fold_scores"]["validation"]],
+                                       **({} if regression else {"f1": [float(v) for v in r["fold_f1"]]})} for r in results},
     }
     if calibration:
         bundle["calibrated_threshold"] = calibrated_threshold(bundle)     # the raw threshold on the calibrated scale
@@ -110,6 +116,11 @@ def models_status(config: dict) -> tuple[bool, str]:
         path = Path(config["output"][key])
         if not path.exists():
             problems.append(f"{task} model missing ({path})")
-        elif load_model(path).get("config_hash") != current:
-            problems.append(f"{task} model was trained with a different config ({path})")
+        else:
+            bundle = load_model(path)
+            if bundle.get("config_hash") != current:
+                problems.append(f"{task} model was trained with a different config ({path})")
+            elif task == "regression" and bundle.get("bias_correction", "none") != config["regression"].get("bias_correction", "none"):
+                problems.append(f"regressor was trained with bias_correction '{bundle.get('bias_correction', 'none')}', the config says "
+                                f"'{config['regression'].get('bias_correction', 'none')}' ({path})")
     return not problems, "; ".join(problems)

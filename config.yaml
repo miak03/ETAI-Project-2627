@@ -353,6 +353,11 @@ regression:
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
   # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
   smearing: false
+  # Bias correction of the EUR prediction (src/bias_correction.py, reports/REGRESSOR_BIAS.md): "none" = plain expm1 of the log-scale
+  # prediction (about the median spend, so totals come out low); "smearing" = Duan: exp(prediction) x mean(exp(residual)) - 1;
+  # "ratio" = expm1(prediction) x sum(real) / sum(predicted). The factor is estimated on the out-of-fold predictions of the
+  # date-gap folds (training part), applied to every candidate during model selection, and stored in the saved regressor.
+  bias_correction: "none"
   # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
   log_target: true
   models:
@@ -414,6 +419,17 @@ regression:
         model__min_child_samples: {type: int, low: 5, high: 200, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
+
+# Purchase history shown by `python main.py client` and the dashboard (src/history.py).
+history:
+  # A new customer's first purchase is "high-volume" when its gross amount is at or above this quantile of the first-purchase amounts
+  # of the training data; then the client / dashboard also show the purchase details, how similar first-time buyers behaved and the reasons.
+  high_volume_first_purchase_quantile: 0.90
+  # Similar first-time buyers = same region AND same amount quartile; with fewer customers than this, fall back to the same quartile
+  # in any region, then to all first-time buyers.
+  min_similar_group: 30
+  # Purchases listed by the client by default (--history all / --history N / --since YEAR change it).
+  default_last_n: 10
 
 # `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
 explain:
