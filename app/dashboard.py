@@ -19,7 +19,9 @@ from src.history import (describe, first_time_buyers, load_history_table, purcha
                          settings as history_settings, summarize)
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
 from src.explain import reason_text, reasons
-from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning
+from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
+from src.conformal import conformal_interval
+from src.revenue_range import revenue_range, simulate_for_bundle
 
 
 st.set_page_config(
@@ -34,6 +36,12 @@ st.write(
     "Analyze purchase-level return probabilities and predicted "
     "spending, alongside aggregated customer statistics."
 )
+
+
+@st.cache_data(show_spinner="Simulating the revenue range ...")
+def cached_revenue_range(prob, pred, _regressor, conformal_settings, level):
+    """Median and central range of the simulated total revenue (src/revenue_range.py); cached because every widget click reruns the page."""
+    return revenue_range(simulate_for_bundle(_regressor, prob, pred, conformal_settings), level)
 
 
 @st.cache_resource(show_spinner="Preparing the explanations ...")
@@ -413,6 +421,11 @@ try:
     # regressor's prediction for EVERY row, so the value of a non-returner can be ranked (value-weighted spend).
     predictions["expected_spend_next_90d"] = predictions["spend_if_returning"]
     predictions["spend_if_returning"] = spend_if_returning(purchase, config, regressor)
+    # The regressor's model output (log scale) and its conformal interval for the spend of a returning customer (None for an older regressor).
+    predictions["spend_model_output"] = spend_output(purchase, config, regressor)
+    _low, _high = conformal_interval(regressor, predictions["spend_model_output"].to_numpy())
+    if _low is not None:
+        predictions["spend_lower"], predictions["spend_upper"] = _low, _high
     # The value uses the CALIBRATED probability (the decision keeps the raw one); same as the raw one if the model has no calibrator.
     predictions["calibrated_probability"] = calibrated_probability(classifier, predictions["return_probability"])
     predictions["calibrated_threshold"] = calibrated_threshold(classifier)     # the decision threshold on the calibrated scale
@@ -649,6 +662,23 @@ else:
         f"€{customer_expected_spend:,.2f}",
     )
 
+    if regressor.get("revenue_simulation"):
+        _conf = config.get("conformal", {})
+        _level = _conf.get("revenue_level", _conf.get("level", 0.8))
+        _range = cached_revenue_range(
+            customer_results["calibrated_probability"].to_numpy(), customer_results["spend_model_output"].to_numpy(), regressor, _conf, _level,
+        )
+        st.metric(
+            f"Expected revenue next 90 days ({_level:.0%} range)",
+            f"€{_range['median']:,.0f}",
+            f"range €{_range['low']:,.0f} - €{_range['high']:,.0f}",
+            delta_color="off",
+            help="Median of 10,000 simulated 90-day periods: each customer returns with the calibrated probability, spends the model's prediction "
+                 "plus one past error, and one shared market factor moves everybody together (reports/CONFORMAL.md).",
+        )
+        st.caption("Expected revenue next 90 days = median and central range of a simulation over the customers above; the range includes the "
+                   "uncertainty of who returns, of how much they spend, and of the general spending level.")
+
     st.metric(
         "Value-weighted spend (customers)",
         f"€{customer_results['value_weighted_spend'].sum():,.2f}",
@@ -874,6 +904,11 @@ else:
                         "Predicted conditional spend",
                         f"€{latest_prediction['spend_if_returning']:,.2f}",
                     )
+                    if "spend_lower" in latest_prediction:
+                        col2.caption(
+                            f"{config.get('conformal', {}).get('level', 0.8):.0%} interval for a returning customer: "
+                            f"€{latest_prediction['spend_lower']:,.0f} - €{latest_prediction['spend_upper']:,.0f}"
+                        )
 
                     col3.metric(
                         "Expected spend",

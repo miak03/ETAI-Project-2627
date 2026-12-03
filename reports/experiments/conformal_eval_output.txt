@@ -1,0 +1,34 @@
+calibration scores: 2195 out-of-fold errors of returners (training part, 2017-04-25 to 2023-03-10); median |error| 0.802 on the log scale
+
+=== half-life chosen on the CV folds only (calibrate each fold with the earlier folds, look at its coverage; target 80%) ===
+ half_life_days  mean_coverage  mean_abs_gap  min_fold_coverage  mean_quantile  folds
+         60.000          0.840         0.066              0.748          1.653      4
+        120.000          0.844         0.061              0.766          1.668      4
+        240.000          0.850         0.066              0.768          1.698      4
+        480.000          0.871         0.073              0.798          1.784      4
+        960.000          0.880         0.080              0.814          1.820      4
+            inf          0.891         0.091              0.841          1.883      4
+chosen half-life: 120.0 days
+
+quantiles on the log scale: {'plain': {'0.8': 1.5960979579856698, '0.9': 2.171797539296136}, 'weighted': {'0.8': 1.4018821294231323, '0.9': 1.819678331273023}} | reference date 2023-03-10 00:00:00
+
+=== hold-out returners with a known spend: 694 (quarters by date, 173 each; top 10% = real spend >= 5,456 EUR) ===
+ level  version  coverage  mean width  median width    Q1    Q2    Q3    Q4  top 10% spenders  q (log)
+ 0.800    plain     0.879       7,621         3,491 0.868 0.902 0.856 0.890             0.914    1.596
+ 0.800 weighted     0.830       6,148         2,816 0.816 0.844 0.822 0.838             0.857    1.402
+ 0.900    plain     0.961      13,950         6,389 0.954 0.977 0.948 0.965             0.971    2.172
+ 0.900 weighted     0.927       9,678         4,433 0.908 0.960 0.914 0.925             0.943    1.820
+quarters: ['Q1 2023-06-17..2023-10-21', 'Q2 2023-10-21..2024-02-24', 'Q3 2024-02-24..2024-08-06', 'Q4 2024-08-06..2025-02-15']
+
+=== revenue range by simulation on the hold-out customers (known spend), 10,000 simulated 90-day periods ===
+errors: 2195 out-of-fold log errors, mean +0.100, sd 1.323; market spread of the log change of the 90-day average spend between blocks: plain 0.377, sampling-noise corrected 0.331
+mean error by quintile of the predicted spend (out-of-fold): [0.6, 0.23, 0.04, -0.11, -0.26] | sd: [1.48, 1.36, 1.27, 1.24, 1.05]
+real total 1,530,621 EUR over 1209 customers; expected return rate (calibrated) 0.594 vs real 0.574
+
+error draws    market spread  sum of expected    median   80% low  80% high  width / median  real total inside coverage 4 quarters coverage calendar quarters
+     pooled      none (0.00)        2,136,102 2,126,763 1,941,565 2,340,963            0.19              False                 1/4                        1/8
+     pooled     plain (0.38)        2,136,102 1,995,117 1,213,233 3,253,616            1.02               True                 4/4                        7/8
+     pooled corrected (0.33)        2,136,102 2,023,770 1,305,759 3,121,522            0.90               True                 4/4                        6/8
+    matched      none (0.00)        1,633,073 1,631,966 1,545,859 1,723,551            0.11              False                 1/4                        5/8
+    matched     plain (0.38)        1,633,073 1,522,616   937,655 2,469,113            1.01               True                 4/4                        7/8
+    matched corrected (0.33)        1,633,073 1,548,705 1,009,965 2,371,102            0.88               True                 4/4                        7/8

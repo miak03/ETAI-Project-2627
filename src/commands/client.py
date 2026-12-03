@@ -18,7 +18,7 @@ from src.data import load_data
 from src.history import describe, first_time_buyers, history_lines, load_history_table, purchase_from_row, settings
 from src.explain import LOG_SPEND, PROBABILITY, ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
 from src.calibration import calibrated_threshold, format_probability_pair
-from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases
+from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_intervals
 
 
 def read_purchase(args, config: dict) -> pd.DataFrame:
@@ -49,6 +49,8 @@ def run(args, config: dict) -> None:
 
     target, spend = config["data"]["target"], config["regression"]["target"]
     X = scoring_X(purchases, config)
+    spend_low, spend_high = spend_intervals(purchases, config, regressor)
+    interval_level = (regressor.get("conformal") or {}).get("level")
     cleaned_rows = model_inputs(purchases, config)[0].reset_index(drop=True)
     cfg_history = settings(config)
     last_n = None if args.history == "all" else (int(args.history) if args.history else cfg_history["default_last_n"])
@@ -80,7 +82,8 @@ def run(args, config: dict) -> None:
         else:
             print(f"  probability of buying again within 90 days: {row['probability']:.1%} (threshold {classifier['threshold']:.1%}) -> {verdict}")
         if row[target]:
-            print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR")
+            interval = "" if spend_low is None else f"  (interval for the spend of a returning customer, {interval_level:.0%}: {spend_low[i]:,.0f} - {spend_high[i]:,.0f} EUR)"
+            print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR{interval}")
         else:
             print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
 
