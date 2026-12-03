@@ -1,0 +1,64 @@
+    retraining  steps  F1 (fixed threshold)  F1 (re-estimated threshold)  ROC-AUC  weighted ROC-AUC  RMSE (returners)    MAE  mean predicted  mean real  predicted / real  classifier fit s  threshold re-est. s  regressor fit s
+          once      1                0.7915                       0.7896   0.8002            0.7660            2282.1 1213.9          1583.5     2205.5              71.8            2.3616               6.2381           1.3070
+every 3 months      7                0.7858                       0.7879   0.8003            0.7694            2381.5 1266.6          1675.6     2205.5              76.0              18.4                 48.5             10.5
+   every month     20                0.7907                       0.7913   0.8022            0.7685            2390.2 1272.7          1686.5     2205.5              76.5              52.8                139.1             30.1
+
+thresholds: bundle 0.553299245461101 | re-estimated at each step:
+  once: [0.538]
+  every 3 months: [0.538, 0.533, 0.55, 0.542, 0.561, 0.577, 0.537]
+  every month: [0.538, 0.559, 0.536, 0.533, 0.527, 0.543, 0.55, 0.521, 0.53, 0.542, 0.524, 0.547, 0.561, 0.589, 0.56, 0.577, 0.55, 0.546, 0.537, 0.53]
+
+=== paired comparison over the calendar months of the hold-out (monthly retraining (c) minus once (a)) ===
+ROC-AUC                      months 20  mean diff +0.0018  sd 0.0174  monthly better in 12/20  paired t p 0.6530  Wilcoxon p 0.3144
+F1, fixed threshold          months 20  mean diff -0.0044  sd 0.0283  monthly better in 6/20  paired t p 0.4949  Wilcoxon p 0.7764
+F1, re-estimated threshold   months 20  mean diff -0.0004  sd 0.0278  monthly better in 10/20  paired t p 0.9509  Wilcoxon p 0.2115
+
+per-month ROC-AUC: once vs every 3 months vs every month
+           n   once     3m  monthly
+month                              
+2023-06   37  0.840  0.840    0.840
+2023-07   87  0.791  0.791    0.791
+2023-08   58  0.794  0.794    0.798
+2023-09   48  0.722  0.715    0.715
+2023-10   76  0.703  0.699    0.702
+2023-11  113  0.859  0.856    0.862
+2023-12   44  0.846  0.865    0.860
+2024-01   55  0.831  0.819    0.826
+2024-02   68  0.710  0.703    0.708
+2024-03  102  0.781  0.792    0.789
+2024-04   40  0.776  0.729    0.729
+2024-06   63  0.757  0.770    0.776
+2024-07   85  0.731  0.744    0.745
+2024-08   49  0.806  0.816    0.816
+2024-09   42  0.771  0.806    0.801
+2024-10   69  0.831  0.849    0.857
+2024-11   87  0.925  0.927    0.930
+2024-12   72  0.827  0.830    0.833
+2025-01   48  0.818  0.786    0.789
+2025-02   30  0.889  0.880    0.875
+
+per-month mean predicted / real spend of returners (%): once vs every 3 months vs every month
+          once     3m  monthly
+month                         
+2023-06   82.0   82.0     82.0
+2023-07   58.0   58.0     59.0
+2023-08   81.0   81.0     86.0
+2023-09   62.0   65.0     65.0
+2023-10   99.0  110.0    108.0
+2023-11   90.0   93.0     95.0
+2023-12   58.0   61.0     64.0
+2024-01   54.0   57.0     56.0
+2024-02   78.0   82.0     74.0
+2024-03   62.0   64.0     62.0
+2024-04   77.0   83.0     82.0
+2024-06   87.0  104.0    104.0
+2024-07   70.0   81.0     83.0
+2024-08   62.0   74.0     77.0
+2024-09   68.0   60.0     60.0
+2024-10   79.0   89.0     89.0
+2024-11   59.0   58.0     58.0
+2024-12   75.0   64.0     64.0
+2025-01  110.0  116.0    118.0
+2025-02  100.0   95.0    100.0
+
+predicted/real spend of returners, monthly minus once: mean +3.7 points over 20 months (paired t p 0.0340)
