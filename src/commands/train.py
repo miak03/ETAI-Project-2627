@@ -26,6 +26,7 @@ from src.calibration import calibrated_threshold, fit_calibrator
 from src.conformal import choose_half_life, fit_conformal
 from src.revenue_range import revenue_inputs
 from src.config import config_hash
+from src.drift import make_reference
 from src.experiment import assess_classifier, assess_ensemble, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import library_versions, load_model, save_model, save_run, save_scores
 from src.selection import select_model
@@ -87,6 +88,10 @@ def train(task: str, config: dict) -> None:
         bundle["calibrated_threshold"] = calibrated_threshold(bundle)     # the raw threshold on the calibrated scale
     if regression:
         bundle.update(spend_uncertainty(config, ctx, result))
+    else:      # the reference of every kept feature for the drift alarm (src/drift.py): decile edges and bin shares of the training rows
+        oof = np.asarray(result["oof"], dtype=float)
+        valid = ~np.isnan(oof)
+        bundle["drift_reference"] = make_reference(ctx["X"], bundle["kept_features"], ctx["y"], float((oof[valid] >= result["threshold"]).mean()))
     path = output["regressor_path"] if regression else output["classifier_path"]
     save_model(bundle, path)
     run = result["row"]["run"] + "_train"

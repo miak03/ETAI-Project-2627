@@ -21,6 +21,7 @@ from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to
 from src.explain import reason_text, reasons
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
 from src.conformal import conformal_interval
+from src.drift import drift_table, status as drift_status
 from src.revenue_range import revenue_range, simulate_for_bundle
 
 
@@ -444,6 +445,28 @@ if len(predictions) != len(purchase):
     )
     st.stop()
 
+
+# Drift panel: how far the uploaded rows are from the training data, feature by feature (src/drift.py).
+with st.expander("Data drift check (is the new data like the training data?)"):
+    reference = classifier.get("drift_reference")
+    if not reference:
+        st.info("The saved classifier has no drift reference (retrain it to get one).")
+    else:
+        drift = drift_table(reference, model_inputs(purchase, config)[1])
+        counts = drift["status"].value_counts()
+        st.write(f"**{int(counts.get('large', 0))}** features with a large shift (PSI >= 0.25), **{int(counts.get('moderate', 0))}** moderate "
+                 f"(0.1 - 0.25), **{int(counts.get('ok', 0))}** stable, out of {len(drift)} features the model uses.")
+        shown = drift[drift["status"] != "ok"]
+        if shown.empty:
+            st.success("No feature has drifted: the model's inputs look like the training data.")
+        else:
+            st.dataframe(shown.rename(columns={"feature": "Feature", "psi": "PSI", "status": "Shift", "type": "Type"}), use_container_width=True, hide_index=True)
+            if (drift["status"] == "large").any():
+                st.warning("Large drift: the model should be retrained on recent data.")
+        returned_share = float(predictions["repeat_purchase_90d"].mean())
+        st.caption(f"Predicted returners: {returned_share:.1%} of the uploaded purchases; training return rate {reference['base_rate']:.1%}"
+                   + ("" if reference.get("predicted_share") is None else f", predicted share on the training part {reference['predicted_share']:.1%}")
+                   + ". PSI = Population Stability Index of the feature's training deciles vs the new data (0.1 moderate, 0.25 large).")
 
 # Attach identifiers and dates from the original upload.
 metadata = purchase[
