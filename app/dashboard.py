@@ -22,6 +22,7 @@ from src.explain import reason_text, reasons
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
 from src.conformal import conformal_interval
 from src.drift import drift_table, status as drift_status
+from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
 from src.revenue_range import revenue_range, simulate_for_bundle
 
 
@@ -726,6 +727,64 @@ else:
     show_recommendations(
         customer_results,
         "customers",
+    )
+
+# --------------------------------------------------
+# 7b. Who should get an incentive?
+# --------------------------------------------------
+
+st.divider()
+st.header("Who should get an incentive?")
+
+if customer_results.empty:
+    st.info("No identified customers are available.")
+else:
+    incentive = add_incentive_segments(customer_results)
+    incentive_summary = segment_summary(incentive)
+    st.write(
+        "Customers are ranked by **value at risk**: the chance that the customer does *not* return, times what they would spend if they did. "
+        "Each customer is counted once (latest uploaded purchase)."
+    )
+    for col, (_, seg) in zip(st.columns(3), incentive_summary.iterrows()):
+        col.metric(
+            seg["segment"],
+            f"{int(seg['customers']):,} customers ({seg['share']:.0%})",
+            f"value at risk €{seg['total_value_at_risk']:,.0f}",
+            delta_color="off",
+        )
+    st.caption(
+        "Likely to return = calibrated probability at or above the calibrated decision threshold. "
+        "At risk and valuable = below the threshold and a predicted spend (if returning) in the top half of the scored customers. "
+        "At risk, low value = below the threshold and the bottom half."
+    )
+    choice = st.selectbox("Show segment:", ["All", *incentive_summary["segment"]], index=0)
+    shown_incentive = incentive if choice == "All" else incentive[incentive["segment"] == choice]
+    incentive_table = shown_incentive.sort_values("value_at_risk", ascending=False)[
+        [customer_column, "calibrated_probability", "calibrated_threshold", "spend_if_returning", "value_at_risk", "segment"]
+    ].rename(columns={
+        customer_column: "Customer ID",
+        "calibrated_probability": "Probability of returning",
+        "calibrated_threshold": "Decision threshold",
+        "spend_if_returning": "Spend if returning (€)",
+        "value_at_risk": "Value at risk (€)",
+        "segment": "Segment",
+    })
+    st.dataframe(incentive_table, use_container_width=True, hide_index=True)
+    st.caption(
+        "Customer ID: the customer. Probability of returning: the calibrated chance of buying again within 90 days. "
+        "Decision threshold: the probability from which the model says \"returns\". "
+        "Spend if returning: the model's prediction of the spend if they do buy again. "
+        "Value at risk: (1 - probability) x spend if returning. Segment: the group by the rule above. Click a column header to sort."
+    )
+    to_contact = incentive[incentive["segment"] == VALUABLE].sort_values("value_at_risk", ascending=False)
+    contact_columns = [customer_column, "calibrated_probability", "calibrated_threshold", "spend_if_returning", "value_at_risk"] + \
+        [c for c in ("spend_lower", "spend_upper") if c in to_contact.columns]
+    st.download_button(
+        f"Download the 'At risk and valuable' list ({len(to_contact):,} customers)",
+        to_contact[contact_columns].to_csv(index=False).encode("utf-8"),
+        file_name="at_risk_and_valuable_customers.csv",
+        mime="text/csv",
+        disabled=to_contact.empty,
     )
 
 # --------------------------------------------------
