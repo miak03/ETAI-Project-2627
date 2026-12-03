@@ -2,9 +2,10 @@
 
     python reports/experiments/conformal_eval.py
 
-Everything is estimated on out-of-fold predictions of the date-gap folds of the TRAINING part (returners only, deployed settings: the saved random forest's tuned
-hyperparameters, calibrated with isotonic regression on its out-of-fold probabilities; linear regression on log1p). The half-life of the weighted version is chosen
-on the CV folds only. The hold-out is only used to report coverage, widths and the revenue ranges.
+Everything is estimated on out-of-fold predictions of the date-gap folds of the TRAINING part (returners only; the models of the current config, trained in temporary
+folders by the review round: logistic regression with its tuned C, calibrated with isotonic regression on its out-of-fold probabilities; linear regression on log1p with
+the regressor's own preprocessing). The half-life of the weighted version is chosen on the CV folds only. The hold-out is only used to report coverage, widths and
+the revenue ranges: it is the FINAL CHECK of choices made on the CV folds (reports/experiments/cv_choices.py).
 """
 import sys
 from pathlib import Path
@@ -16,7 +17,7 @@ from scipy import stats
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "reports" / "experiments"))
-from fix_check import deployed_params
+import joblib
 from src.bias_correction import to_eur
 from src.calibration import ProbabilityCalibrator
 from src.conformal import choose_half_life, conformal_interval, conformal_quantile, decay_weights, fit_conformal
@@ -38,8 +39,8 @@ def build():
     spend = data[config["regression"]["target"]].reindex(X.index).to_numpy(dtype=float)
 
     # classifier: out-of-fold probabilities -> isotonic calibrator -> calibrated hold-out probabilities
-    clf = build_pipeline(ctx["prep"], find_model(config["models"], "random_forest"), config["feature_selection"], customer_column=ctx["weight_column"])
-    clf.set_params(**deployed_params())
+    clf = build_pipeline(ctx["prep"], find_model(config["models"], "logistic_regression"), config["feature_selection"], customer_column=ctx["weight_column"])
+    clf.set_params(**joblib.load(ROOT / "reports/_work/final/classifier.joblib")["best_params"])
     _, oof_c = cross_validate_pipeline(clf, ctx["X_train"], ctx["y_train"], ctx["cv"], build_scorers(["roc_auc"]), "roc_auc")
     ok = ~np.isnan(oof_c)
     p_cal = ProbabilityCalibrator("isotonic").fit(oof_c[ok], ctx["y_train"].to_numpy()[ok]).predict(clf.fit(ctx["X_train"], ctx["y_train"]).predict_proba(ctx["X_holdout"])[:, 1])
@@ -56,7 +57,7 @@ def build():
     returned = y[ho] == 1
     known = ~(returned & np.isnan(spend[ho]))
     real = np.where(returned, np.nan_to_num(spend[ho]), 0.0)
-    return {"config": config, "oof_r": oof_r, "y_r_log": y_r_log, "d_r": d_r, "cv_r": cv_r, "spend_r": spend[rows], "p_cal": p_cal, "pred_hold": pred_hold,
+    return {"ctx": ctx, "clf": clf, "oof_c": oof_c, "spend": spend, "rows": rows, "reg": reg, "X_r": X_r, "config": config, "oof_r": oof_r, "y_r_log": y_r_log, "d_r": d_r, "cv_r": cv_r, "spend_r": spend[rows], "p_cal": p_cal, "pred_hold": pred_hold,
             "real": real, "known": known, "returned": returned, "dates_ho": dates.iloc[ho].reset_index(drop=True)}
 
 
