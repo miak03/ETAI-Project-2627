@@ -1,0 +1,118 @@
+=== model selection with each version (one_se on CV RMSE, every candidate corrected the same way) ===
+
+(a) none, log target: chosen linear_regression
+=== Model selection (regression, neg_rmse_eur, rule one_se) ===
+                 model                    cv  within_cutoff  chosen
+hist_gradient_boosting -2108.9943 ± 263.1769           True   False
+               xgboost -2117.4360 ± 228.6191           True   False
+     linear_regression -2126.6237 ± 246.7536           True    True
+              lightgbm -2151.3449 ± 234.3895           True   False
+         random_forest -2224.7400 ± 202.2752           True   False
+best score -2108.9943 (hist_gradient_boosting) · cut-off -2226.6906 · chosen: linear_regression
+rule 'one_se': linear_regression is the simplest model with CV neg_rmse_eur >= -2226.6906 (best hist_gradient_boosting -2108.9943 - 117.6963 = its std 263.1769 / sqrt(5 folds)).
+
+(b) Duan smearing: chosen random_forest
+=== Model selection (regression, neg_rmse_eur, rule one_se) ===
+                 model                    cv  within_cutoff  chosen
+         random_forest  -2110.1527 ± 42.1791           True    True
+               xgboost -2397.4265 ± 233.2346          False   False
+              lightgbm -2484.5651 ± 319.5003          False   False
+hist_gradient_boosting -2528.9074 ± 324.6109          False   False
+     linear_regression -3259.7979 ± 535.2554          False   False
+best score -2110.1527 (random_forest) · cut-off -2129.0157 · chosen: random_forest
+rule 'one_se': the best model (random_forest) is also the simplest one within the cut-off (-2129.0157).
+
+(c) ratio correction: chosen random_forest
+=== Model selection (regression, neg_rmse_eur, rule one_se) ===
+                 model                    cv  within_cutoff  chosen
+               xgboost -2025.3038 ± 199.6401           True   False
+         random_forest  -2045.7221 ± 79.9943           True    True
+hist_gradient_boosting -2047.6655 ± 146.1093           True   False
+              lightgbm -2053.6342 ± 199.5072           True   False
+     linear_regression -2383.6722 ± 133.7915          False   False
+best score -2025.3038 (xgboost) · cut-off -2114.5856 · chosen: random_forest
+rule 'one_se': random_forest is the simplest model with CV neg_rmse_eur >= -2114.5856 (best xgboost -2025.3038 - 89.2818 = its std 199.6401 / sqrt(5 folds)).
+
+(d) raw-spend target: chosen linear_regression
+=== Model selection (regression, neg_rmse_eur, rule one_se) ===
+                 model                    cv  within_cutoff  chosen
+               xgboost -1923.4650 ± 126.7075           True   False
+hist_gradient_boosting -1936.4688 ± 108.8635           True   False
+         random_forest -1948.3600 ± 179.4784           True   False
+              lightgbm -1956.5026 ± 145.9383           True   False
+     linear_regression -1956.5412 ± 199.0260           True    True
+best score -1923.4650 (xgboost) · cut-off -1980.1303 · chosen: linear_regression
+rule 'one_se': linear_regression is the simplest model with CV neg_rmse_eur >= -1980.1303 (best xgboost -1923.4650 - 56.6653 = its std 126.7075 / sqrt(5 folds)).
+
+=== regression-only numbers, CHOSEN model of each version ===
+             version             model  factor        CV RMSE         CV MAE         CV R2 CV mean pred / real  hold-out RMSE  hold-out MAE  hold-out R2 hold-out mean pred / real
+(a) none, log target linear_regression   1.000 2126.6 ± 246.8 1305.7 ± 128.0 0.179 ± 0.320   1433 / 1991 (72%)         2320.3        1224.0        0.499         1560 / 2199 (71%)
+   (b) Duan smearing     random_forest   2.024  2110.2 ± 42.2 1441.0 ± 109.7 0.221 ± 0.144  2225 / 1991 (112%)         2878.4        1627.6        0.229        2756 / 2199 (125%)
+(c) ratio correction     random_forest   1.833  2045.7 ± 80.0  1358.7 ± 67.8 0.261 ± 0.180  2015 / 1991 (101%)         2726.9        1498.5        0.308        2494 / 2199 (113%)
+(d) raw-spend target linear_regression   1.000 1956.5 ± 199.0  1268.7 ± 93.2 0.315 ± 0.228   1733 / 1991 (87%)         2454.5        1263.6        0.439         1956 / 2199 (89%)
+
+=== regression-only numbers, linear_regression under each version ===
+             version             model  factor        CV RMSE         CV MAE          CV R2 CV mean pred / real  hold-out RMSE  hold-out MAE  hold-out R2 hold-out mean pred / real
+(a) none, log target linear_regression   1.000 2126.6 ± 246.8 1305.7 ± 128.0  0.179 ± 0.320   1433 / 1991 (72%)         2320.3        1224.0        0.499         1560 / 2199 (71%)
+   (b) Duan smearing linear_regression   1.980 3259.8 ± 535.3 1905.3 ± 301.7 -0.834 ± 0.434  2889 / 1991 (145%)         3174.2        1674.7        0.062        3091 / 2199 (141%)
+(c) ratio correction linear_regression   1.389 2383.7 ± 133.8  1442.0 ± 76.1 -0.002 ± 0.245  2022 / 1991 (102%)         2346.6        1246.2        0.487         2168 / 2199 (99%)
+(d) raw-spend target linear_regression   1.000 1956.5 ± 199.0  1268.7 ± 93.2  0.315 ± 0.228   1733 / 1991 (87%)         2454.5        1263.6        0.439         1956 / 2199 (89%)
+
+=== all candidates: CV RMSE (mean) by version ===
+                        (a) none, log target  (b) Duan smearing  (c) ratio correction  (d) raw-spend target
+linear_regression                     2126.6             3259.8                2383.7                1956.5
+random_forest                         2224.7             2110.2                2045.7                1948.4
+hist_gradient_boosting                2109.0             2528.9                2047.7                1936.5
+xgboost                               2117.4             2397.4                2025.3                1923.5
+lightgbm                              2151.3             2484.6                2053.6                1956.5
+
+=== deciles of real spend among hold-out returners (regression hold-out), chosen model of each version: predicted / real % ===
+ decile  mean_real  a: mean pred  a: %  b: mean pred   b: %  c: mean pred   c: %  d: mean pred   d: %
+      1       83.0         594.0 719.0        1132.0 1371.0        1024.0 1240.0         934.0 1132.0
+      2      224.0         685.0 306.0        1386.0  619.0        1254.0  561.0        1005.0  449.0
+      3      388.0         564.0 146.0        1172.0  302.0        1060.0  273.0         869.0  224.0
+      4      614.0         594.0  97.0        1281.0  209.0        1159.0  189.0         947.0  154.0
+      5      911.0         799.0  88.0        1815.0  199.0        1642.0  180.0        1444.0  159.0
+      6     1263.0         900.0  71.0        1865.0  148.0        1688.0  134.0        1552.0  123.0
+      7     1798.0        1008.0  56.0        2235.0  124.0        2023.0  113.0        1764.0   98.0
+      8     2649.0        1716.0  65.0        2918.0  110.0        2641.0  100.0        2312.0   87.0
+      9     4171.0        2636.0  63.0        4640.0  111.0        4200.0  101.0        3339.0   80.0
+     10     9850.0        6079.0  62.0        9081.0   92.0        8221.0   83.0        5381.0   55.0
+top 10% alone (predicted / real): {'a': '62%', 'b': '92%', 'c': '83%', 'd': '55%'}
+
+=== paired per-fold CV RMSE vs (a) (chosen model of each version; and linear_regression) ===
+                                      compare                                 models                      RMSE diff per fold  mean diff  plain paired t p  corrected t p  worse
+        chosen model: (b) Duan smearing - (a)     random_forest vs linear_regression    [-290.3, -199.4, 54.7, -23.0, 375.5]   -16.4711            0.8936         0.9436  False
+     chosen model: (c) ratio correction - (a)     random_forest vs linear_regression   [-248.9, -246.4, -10.7, -77.6, 179.1]   -80.9016            0.3693         0.6217  False
+     chosen model: (d) raw-spend target - (a) linear_regression vs linear_regression [-213.5, -313.9, -141.2, -81.1, -100.7]  -170.0826            0.0161         0.1021  False
+   linear_regression: (b) Duan smearing - (a) linear_regression vs linear_regression   [13.5, 927.0, 1577.5, 1269.7, 1878.2]  1133.1742            0.0243         0.1361   True
+linear_regression: (c) ratio correction - (a) linear_regression vs linear_regression     [-36.4, 198.0, 420.4, 226.2, 477.1]   257.0485            0.0476         0.2099   True
+linear_regression: (d) raw-spend target - (a) linear_regression vs linear_regression [-213.5, -313.9, -141.2, -81.1, -100.7]  -170.0826            0.0161         0.1021  False
+
+=== sensitivity: factor from the earlier folds only (linear_regression, folds 2-5) ===
+none      factor on the last fold's past: 1.000  RMSE per fold 2-5 [2313.6, 2084.2, 2175.8, 1725.1] mean 2074.7
+smearing  factor on the last fold's past: 2.101  RMSE per fold 2-5 [5286.1, 4682.0, 3830.7, 3603.3] mean 4350.5
+ratio     factor on the last fold's past: 1.464  RMSE per fold 2-5 [3990.5, 3101.6, 2553.0, 2202.2] mean 2961.8
+
+=== mean real spend (EUR) of returners: training part vs validation part of each CV fold, and train part vs hold-out ===
+fold 1: train 1146  validation 1945  (+70%)
+fold 2: train 1494  validation 2024  (+35%)
+fold 3: train 1591  validation 1791  (+13%)
+fold 4: train 1688  validation 2131  (+26%)
+fold 5: train 1750  validation 2055  (+17%)
+training part 1843  hold-out 2199  (+19%); log1p scale: 6.687 vs 6.866
+
+=== combined official output (spend if predicted to return, else 0) on the locked hold-out, deployed classifier ===
+{'version': '(a) none, log target', 'model': 'linear_regression (chosen)', 'RMSE': np.float64(1972.3828328164866), 'MAE': np.float64(974.1816747880644), 'predicted': np.float64(1341902.737431439), 'real': np.float64(1530621.46), 'revenue error %': np.float64(-12.329548977352045), 'regressor share of squared error': 82.59870433411211, 'v2 RMSE': np.float64(1936.7022275939883), 'v2 revenue error %': np.float64(-27.59631629904076), 'predicted returners': 907, 'real returners': 694}
+{'version': '(b) Duan smearing', 'model': 'linear_regression', 'RMSE': np.float64(2902.6560658320263), 'MAE': np.float64(1444.1882631125543), 'predicted': np.float64(2657979.017254584), 'real': np.float64(1530621.46), 'revenue error %': np.float64(73.65358364011074), 'regressor share of squared error': 69.28106474991752, 'v2 RMSE': np.float64(2464.0176400648393), 'v2 revenue error %': np.float64(43.411778027460215), 'predicted returners': 907, 'real returners': 694}
+{'version': '(b) Duan smearing', 'model': 'random_forest (chosen)', 'RMSE': np.float64(2502.309812662707), 'MAE': np.float64(1392.9134207477553), 'predicted': np.float64(2407700.599370649), 'real': np.float64(1530621.46), 'revenue error %': np.float64(57.30215878265872), 'regressor share of squared error': 80.68681964066099, 'v2 RMSE': np.float64(2379.1059986352175), 'v2 revenue error %': np.float64(30.15903694139077), 'predicted returners': 907, 'real returners': 694}
+{'version': '(c) ratio correction', 'model': 'linear_regression', 'RMSE': np.float64(2137.799436164055), 'MAE': np.float64(1075.230691403275), 'predicted': np.float64(1864231.6106113372), 'real': np.float64(1530621.46), 'revenue error %': np.float64(21.7957319513433), 'regressor share of squared error': 71.87819872152537, 'v2 RMSE': np.float64(1948.77436339408), 'v2 revenue error %': np.float64(0.5864524416989703), 'predicted returners': 907, 'real returners': 694}
+{'version': '(c) ratio correction', 'model': 'random_forest (chosen)', 'RMSE': np.float64(2342.266671122843), 'MAE': np.float64(1277.5920557243655), 'predicted': np.float64(2179302.8620637683), 'real': np.float64(1530621.46), 'revenue error %': np.float64(42.38026311637944), 'regressor share of squared error': 81.86475682258424, 'v2 RMSE': np.float64(2257.67112378728), 'v2 revenue error %': np.float64(17.81404643591189), 'predicted returners': 907, 'real returners': 694}
+{'version': '(d) raw-spend target', 'model': 'linear_regression (chosen)', 'RMSE': np.float64(2062.744299205789), 'MAE': np.float64(1078.0091465833555), 'predicted': np.float64(1751138.0462237755), 'real': np.float64(1530621.46), 'revenue error %': np.float64(14.406996895481615), 'regressor share of squared error': 79.94969111931574, 'v2 RMSE': np.float64(1994.2057076649157), 'v2 revenue error %': np.float64(-7.909455725036718), 'predicted returners': 907, 'real returners': 694}
+             version                      model    RMSE     MAE   predicted        real  revenue error %  regressor share of squared error  v2 RMSE  v2 revenue error %  predicted returners  real returners
+(a) none, log target linear_regression (chosen) 1,972.4   974.2 1,341,902.7 1,530,621.5            -12.3                              82.6  1,936.7               -27.6                  907             694
+   (b) Duan smearing          linear_regression 2,902.7 1,444.2 2,657,979.0 1,530,621.5             73.7                              69.3  2,464.0                43.4                  907             694
+   (b) Duan smearing     random_forest (chosen) 2,502.3 1,392.9 2,407,700.6 1,530,621.5             57.3                              80.7  2,379.1                30.2                  907             694
+(c) ratio correction          linear_regression 2,137.8 1,075.2 1,864,231.6 1,530,621.5             21.8                              71.9  1,948.8                 0.6                  907             694
+(c) ratio correction     random_forest (chosen) 2,342.3 1,277.6 2,179,302.9 1,530,621.5             42.4                              81.9  2,257.7                17.8                  907             694
+(d) raw-spend target linear_regression (chosen) 2,062.7 1,078.0 1,751,138.0 1,530,621.5             14.4                              79.9  1,994.2                -7.9                  907             694

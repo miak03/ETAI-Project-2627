@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from src.data import build_X, load_scoring_data
+from src.bias_correction import bundle_eur
 from src.calibration import calibrated_probability, calibrated_threshold  # noqa: F401  (re-exported for the dashboard and client)
 from src.results import load_model
 
@@ -33,7 +34,7 @@ def spend_if_returning(raw: pd.DataFrame, config: dict, regressor: dict) -> np.n
     """
     _, X = model_inputs(raw, config)
     pred = regressor["pipeline"].predict(X)
-    return np.clip(np.expm1(pred) if regressor["log_target"] else pred, 0, None)
+    return bundle_eur(regressor, pred)
 
 
 def predict_purchases(raw: pd.DataFrame, config: dict, classifier: dict, regressor: dict | None) -> pd.DataFrame:
@@ -50,7 +51,7 @@ def predict_purchases(raw: pd.DataFrame, config: dict, classifier: dict, regress
     spend = np.zeros(len(X))
     if regressor is not None and decision.any():
         pred = regressor["pipeline"].predict(X[decision == 1])
-        spend[decision == 1] = np.clip(np.expm1(pred) if regressor["log_target"] else pred, 0, None)
+        spend[decision == 1] = bundle_eur(regressor, pred)
     return pd.DataFrame({data_config["id_column"]: rows[data_config["id_column"]].to_numpy(),
                          "probability": prob, data_config["target"]: decision,
                          config["regression"]["target"]: spend})

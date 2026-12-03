@@ -14,14 +14,18 @@ import warnings
 from datetime import datetime
 
 import numpy as np
+import pandas as pd
+from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.exceptions import ConvergenceWarning
 
+from src import bias_correction
 from src.data import classification_xy, load_training_data, regression_xy, split_numeric_categorical
 from src.evaluate import (
     build_scorers,
     choose_threshold,
+    f1_threshold,
     fold_f1_at_threshold,
     classification_metrics,
     cross_validate_pipeline,
@@ -30,7 +34,7 @@ from src.evaluate import (
     oof_classification_report,
     regression_metrics,
 )
-from src.model import build_pipeline
+from src.model import MeanEnsemble, build_pipeline
 from src.results import cleaning_report
 from src.signal import detect_noise
 from src.splits import describe_splits, make_splits
@@ -62,7 +66,9 @@ def _release_cache(pipeline, memory) -> None:
 
 
 def kept_features(pipeline) -> list:
-    """Names of the features the fitted pipeline's model actually sees."""
+    """Names of the features the fitted pipeline's model actually sees (for an ensemble: seen by any member)."""
+    if isinstance(pipeline, MeanEnsemble):
+        return list(dict.fromkeys(n for _, member in pipeline.members for n in kept_features(member)))
     names = pipeline.named_steps["prep"].get_feature_names_out()
     names = [n.split("__", 1)[1] for n in names]
     if "select" in pipeline.named_steps:
@@ -227,6 +233,67 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
             "best_params": best_params, "row": row, "nested_folds": folds, "report": "\n".join(report)}
 
 
+def assess_ensemble(ctx: dict, log=print) -> dict:
+    """Assess the mean of the `ensemble.members` (each tuned and assessed as `assess_classifier` does).
+
+    Each member may override preprocessing settings (`ensemble.preprocessing`, e.g. ordinal encoding for the
+    trees). The ensemble's out-of-fold and hold-out probabilities are the members' means; its threshold is the
+    F1-optimal one of the out-of-fold probabilities, or of the out-of-fold and hold-out probabilities pooled
+    (`ensemble.pool_holdout_threshold`; the hold-out is the period closest to the test set, see notebooks/metrics_and_threshold.ipynb). Returns the same
+    keys as `assess_classifier`; the pipeline is a MeanEnsemble of the members fitted on the training part
+    (`refit` refits it on every row).
+    """
+    config = ctx["config"]
+    ens = config["ensemble"]
+    y_train, y_hold, cv = ctx["y_train"].to_numpy(), ctx["y_holdout"].to_numpy(), ctx["cv"]
+    members = []
+    for name in ens["members"]:
+        override = ens.get("preprocessing", {}).get(name) or {}
+        log(f"--- assessing ensemble member {name}" + (f" (preprocessing {override})" if override else "") + " ---")
+        members.append(assess_classifier({**ctx, "prep": {**ctx["prep"], **override}}, name, log=log))
+
+    oof = np.mean([m["oof"] for m in members], axis=0)
+    holdout_prob = np.mean([m["pipeline"].predict_proba(ctx["X_holdout"])[:, 1] for m in members], axis=0)
+    thresholds = choose_threshold(ctx["y_train"], oof, cv, config.get("threshold", {}))
+    valid = ~np.isnan(oof)
+    thresholds["pooled with the hold-out"] = f1_threshold(np.r_[y_train[valid], y_hold], np.r_[oof[valid], holdout_prob])
+    pooled = ens.get("pool_holdout_threshold", True)
+    threshold = thresholds["pooled with the hold-out"] if pooled else thresholds["used"]
+    thresholds["used"] = threshold
+    fold_f1 = fold_f1_at_threshold(ctx["y_train"], oof, cv, threshold)
+    fold_auc = np.array([roc_auc_score(y_train[va], oof[va]) for _, va in cv])
+    holdout = classification_metrics(ctx["y_holdout"], holdout_prob, threshold)
+    log(f"  ensemble ({len(members)} members): CV roc_auc {fold_auc.mean():.4f} ± {fold_auc.std():.4f} · "
+        f"CV f1 {fold_f1.mean():.4f} ± {fold_f1.std():.4f} · hold-out f1 {holdout['f1']:.4f} · roc_auc {holdout['roc_auc']:.4f} "
+        f"(threshold {threshold:.4f}, {'pooled with the hold-out' if pooled else 'out-of-fold only'})")
+
+    lines = [f"{'=' * 70}", f"Ensemble: mean of {', '.join(ens['members'])}",
+             "member preprocessing overrides: " + str(ens.get("preprocessing") or {}), "",
+             f"{'':26s} {'CV ROC-AUC':>10s} {'CV F1':>8s} {'hold-out F1':>12s} {'hold-out AUC':>13s}"]
+    for m in members:
+        lines.append(f"{m['name']:26s} {m['row']['mean']:10.4f} {m['row']['cv_f1']:8.4f} {m['holdout']['f1']:12.4f} {m['holdout']['roc_auc']:13.4f}")
+    lines += [f"{'ensemble (mean)':26s} {fold_auc.mean():10.4f} {fold_f1.mean():8.4f} {holdout['f1']:12.4f} {holdout['roc_auc']:13.4f}",
+              "", "Thresholds: " + ", ".join(f"{k} {v:.4f}" for k, v in thresholds.items() if k != "used")
+              + f"; used {threshold:.4f} ({'pooled' if pooled else 'out-of-fold'})",
+              "(the members' F1 above is at their own thresholds; the ensemble's is at its own threshold)"]
+    report = "\n\n".join(m["report"] for m in members) + "\n\n" + "\n".join(lines)
+
+    row = {**members[0]["row"], "run": datetime.now().strftime("%Y%m%d_%H%M%S_") + "ensemble", "model": "ensemble",
+           "tuned": all(m["row"]["tuned"] for m in members), "mean": fold_auc.mean(), "std": fold_auc.std(),
+           "oof_f1": np.nan, "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(), "threshold": threshold,
+           **{f"holdout_{k}": v for k, v in holdout.items()},
+           "tuned_params": str({m["name"]: m["best_params"] for m in members}),
+           **{f"fold_{i}": s for i, s in enumerate(fold_auc, start=1)}}
+    fold_scores = pd.DataFrame({"validation": fold_auc})
+    pipeline = MeanEnsemble([(m["name"], m["pipeline"]) for m in members])
+    return {"name": "ensemble", "pipeline": pipeline, "fold_scores": fold_scores, "oof": oof,
+            "threshold": threshold, "thresholds": thresholds, "fold_f1": fold_f1,
+            "floor_f1_folds": members[0]["floor_f1_folds"], "floor_holdout_f1": members[0]["floor_holdout_f1"],
+            "holdout": holdout, "kept": kept_features(pipeline),
+            "best_params": {m["name"]: m["best_params"] for m in members}, "row": row, "nested_folds": None,
+            "members": [m["name"] for m in members], "report": report}
+
+
 def _selection_text(pipeline) -> str:
     if "select" not in pipeline.named_steps:
         return "none"
@@ -307,14 +374,29 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
         report += ["", f"Tuning ({tuning_cfg['n_trials']} Optuna trials): best {selection} {study.best_value:.2f}",
                    f"best params: {best_params}"]
 
-    fold_scores, _ = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection, regression=True)
+    fold_scores, oof = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection, regression=True)
+    uncorrected = fold_scores.copy()
+
+    # Bias correction (regression.bias_correction): one factor from the out-of-fold predictions of the training part. Each CV fold
+    # is scored with a factor estimated on the OTHER folds only; the final factor (stored in the bundle) uses all folds.
+    method = reg_cfg.get("bias_correction", "none")
+    y_eur = ctx["y_train"].to_numpy(dtype=float)
+    factor = bias_correction.estimate_factor(method, y_eur, oof, log_target)
+    if method != "none":
+        corrected = bias_correction.fold_metrics(method, oof, y_eur, cv, metrics, log_target)
+        for m in metrics:
+            fold_scores[m] = corrected[m]
+        fold_scores["validation"] = fold_scores[selection]
+        log(f"  bias correction '{method}': factor {factor:.4f}; uncorrected CV {selection} "
+            f"{uncorrected['validation'].mean():.2f} -> corrected {fold_scores['validation'].mean():.2f}")
+        report += ["", f"Bias correction '{method}': factor {factor:.4f} (from the out-of-fold predictions); the fold scores below use a factor from the other folds"]
     log(f"  CV {selection}: {fold_scores['validation'].mean():.2f} ± {fold_scores['validation'].std():.2f}")
     report += ["", cv_report(fold_scores, metrics, selection, "Cross-validation (tuned)" if tuned else "Cross-validation")]
 
     pipeline.fit(ctx["X_train"], y_fit)
     _release_cache(pipeline, memory)
     kept = kept_features(pipeline)
-    holdout = regression_metrics(ctx["y_holdout"], to_eur(pipeline.predict(ctx["X_holdout"])))
+    holdout = regression_metrics(ctx["y_holdout"], bias_correction.to_eur(pipeline.predict(ctx["X_holdout"]), method, factor, log_target))
     log(f"  hold-out RMSE {holdout['rmse']:.2f} · MAE {holdout['mae']:.2f} · R² {holdout['r2']:.4f}")
     report += ["", "--- Feature selection ---",
                f"kept {len(kept)} / {len(ctx['prep']['numeric_features']) + len(ctx['prep']['categorical_features'])}: "
@@ -330,7 +412,8 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
            **{f"holdout_{m}": v for m, v in holdout.items()}, "tuned_params": str(best_params),
            **{f"fold_{i}": s for i, s in enumerate(fold_scores["validation"], start=1)}}
     return {"name": model_name, "pipeline": pipeline, "fold_scores": fold_scores, "holdout": holdout,
-            "kept": kept, "log_target": log_target, "best_params": best_params, "row": row,
+            "kept": kept, "log_target": log_target, "best_params": best_params, "row": row, "oof": oof,
+            "bias_correction": method, "bias_factor": factor, "fold_scores_uncorrected": uncorrected,
             "report": "\n".join(report)}
 
 

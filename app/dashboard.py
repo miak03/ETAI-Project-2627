@@ -15,8 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so
 
 from src.config import load_config
 from src.calibration import calibrated_threshold, format_probability_pair
+from src.history import (describe, first_time_buyers, load_history_table, purchase_from_row, purchase_list_text, select_purchases,
+                         settings as history_settings, summarize)
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
-from src.predict import calibrated_probability, load_models, predict_purchases, spend_if_returning
+from src.explain import reason_text, reasons
+from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning
 
 
 st.set_page_config(
@@ -41,6 +44,81 @@ def get_explainers(config_path: str):
     size, seed = cfg["explain"]["background_size"], cfg["explain"]["seed"]
     return (ModelExplainer(classifier, background_rows(cfg, "classification", size, seed)),
             ModelExplainer(regressor, background_rows(cfg, "regression", size, seed)))
+
+
+@st.cache_resource(show_spinner="Loading the purchase history ...")
+def get_history(config_path: str):
+    """Every purchase on file (train + test, cleaned, features only) and the first-time buyers of the training data."""
+    cfg = load_config(config_path)
+    return load_history_table(cfg), first_time_buyers(cfg), history_settings(cfg)
+
+
+def show_history_panel(purchase_table, row_index, cfg):
+    """Past purchases of the customer of one uploaded purchase, from all purchases on file (src/history.py, same as the client)."""
+    config_path = os.environ.get("ETAI_CONFIG", "config.yaml")
+    try:
+        table, firsts, settings_ = get_history(config_path)
+        cleaned = model_inputs(purchase_table.loc[[row_index]], cfg)[0].iloc[0]
+        desc = describe(table, firsts, purchase_from_row(cleaned, cfg), settings_)
+    except Exception as e:
+        st.info(f"The purchase history is not available ({e}).")
+        return
+    if desc["kind"] == "recorded_only":
+        st.info(f"No earlier purchase of this customer is in our files, but the customer record counts {desc['recorded_prior']} earlier purchases.")
+        return
+    if desc["kind"] == "new":
+        st.info("First purchase, no history.")
+        if desc.get("high_volume"):
+            p, s = desc["purchase"], desc["similar"]
+            st.warning(
+                f"High-volume first purchase (amount in the top {(1 - desc['quantile']) * 100:.0f}% of first purchases, "
+                f">= €{desc['threshold_amount']:,.2f})."
+            )
+            st.write(f"**This purchase:** {p['date']:%Y-%m-%d} · gross €{p['gross']:,.2f} · discount "
+                     f"{'missing' if pd.isna(p['discount']) else f'€{p['discount']:,.2f}'} · payment {p['payment_type']} · region {p['region']}")
+            spend = "n/a" if s["median_spend"] is None else f"€{s['median_spend']:,.2f}"
+            fallback = "" if not s["fell_back"] else f" (fallback: fewer than {s['min_group']} customers in the more specific groups)"
+            st.write(f"**Similar first-time buyers in the training data:** {s['group']}, {s['size']} customers{fallback}. "
+                     f"**{s['returned_pct']:.1f}%** returned within 90 days; median spend of those who returned: **{spend}**.")
+            try:
+                classifier_explainer, _ = get_explainers(config_path)
+                ex = classifier_explainer.explain(scoring_X(purchase_table.loc[[row_index]], cfg))
+                st.markdown("**Why the model says what it says (top reasons):**")
+                for r in reasons(ex, 0, 3):
+                    st.markdown(f"- {reason_text(r, ex.scale, 'classification')}")
+            except Exception as e:
+                st.info(f"The reasons are not available ({e}).")
+        return
+
+    s = desc["summary"]
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Purchases on file", f"{s['purchases']:,}", help=(f"The customer record counts {desc['recorded_prior']} earlier purchases."
+                                                                 if desc["recorded_prior"] is not None else None))
+    col2.metric("Total gross amount", f"€{s['total_gross']:,.2f}")
+    col3.metric("Average gap", "n/a" if s["mean_gap_days"] is None else f"{s['mean_gap_days']:.1f} days")
+    col4.metric("First / last purchase", f"{s['first']:%Y-%m-%d}", f"last {s['last']:%Y-%m-%d}", delta_color="off")
+    history = desc["history"]
+    reference = desc["purchase"]["date"] if pd.notna(desc["purchase"]["date"]) else s["last"]
+    choice = st.radio("Show purchases from:", ["Last year", "Last 3 years", "All", "Custom range"], index=2, horizontal=True,
+                      key=f"history_range_{desc['purchase']['customer_id']}")
+    start = end = None
+    if choice == "Last year":
+        start = reference - pd.DateOffset(years=1)
+    elif choice == "Last 3 years":
+        start = reference - pd.DateOffset(years=3)
+    elif choice == "Custom range":
+        picked = st.date_input("Date range", value=(s["first"].date(), s["last"].date()), min_value=s["first"].date(),
+                               max_value=max(s["last"], reference).date(), key=f"history_dates_{desc['purchase']['customer_id']}")
+        if len(picked) == 2:
+            start, end = picked
+    shown = select_purchases(history, start=start, end=end)
+    st.caption(f"{len(shown)} of {s['purchases']} purchases on file before this purchase ({reference:%Y-%m-%d}); amounts are gross, discount = global + line discount.")
+    if shown.empty:
+        st.info("No purchase in this period.")
+    else:
+        view = shown.assign(date=shown["date"].dt.strftime("%Y-%m-%d"))[["date", "gross", "discount", "payment_type", "region"]]
+        st.dataframe(view.rename(columns={"date": "Date", "gross": "Gross amount", "discount": "Discount", "payment_type": "Payment type",
+                                          "region": "Region"}).iloc[::-1], use_container_width=True, hide_index=True)
 
 
 def show_why_panel(purchase_table, row_index, cfg):
@@ -804,6 +882,8 @@ else:
 
                     st.markdown("#### Why this prediction?")
                     show_why_panel(purchase, latest_prediction.name, config)
+                    st.markdown("#### Purchase history")
+                    show_history_panel(purchase, latest_prediction.name, config)
 
                 else:
                     st.info(

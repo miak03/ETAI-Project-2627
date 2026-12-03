@@ -32,5 +32,8 @@ def ensure_models(config: dict) -> None:
 def run(args, config: dict) -> None:
     ensure_models(config)
     classifier, regressor = (load_model(config["output"][k]) for k in ("classifier_path", "regressor_path"))
+    if classifier["model"] == "ensemble":
+        raise SystemExit("explain works on one model, and the saved classifier is an ensemble (model: \"ensemble\"). "
+                         "Set model back to \"auto\" or a model name and train again to explain it.")
     from src import explain_report
     explain_report.run(config, classifier, regressor, Path(args.out))

@@ -4,6 +4,8 @@ Every script starts here: `load_training_data` gives the cleaned, joined, date-s
 and `build_X` turns any table (training or new purchases) into the features the pipeline expects,
 so training, batch prediction and the client interface all build their inputs the same way.
 """
+from functools import lru_cache
+
 import pandas as pd
 
 from src.features import add_date_features, add_features
@@ -52,9 +54,40 @@ def load_training_data(config: dict):
     return data, stats
 
 
+@lru_cache(maxsize=4)
+def _training_columns(train_path: str) -> tuple:
+    """(every column of the training file, its numeric columns): the schema new purchases must follow."""
+    train = pd.read_csv(train_path)
+    return tuple(train.columns), tuple(train.select_dtypes("number").columns)
+
+
+def check_new_data(raw: pd.DataFrame, config: dict) -> pd.DataFrame:
+    """Make new purchases safe to predict, or stop with a clear message (Week 10 challenge: a safer predict).
+
+    - A column the training data had (apart from the targets) is missing: stop and name it, instead of a
+      KeyError deep inside the pipeline.
+    - Text in a column that is numeric in training ("?", "n/a", an empty string read as text...): becomes a
+      missing value, which the saved imputer then fills, as for any gap. Nothing is learned from the new rows.
+    Rows are never dropped: one prediction comes out for every row that goes in.
+    """
+    data_config = config["data"]
+    columns, numeric = _training_columns(data_config["path"])
+    targets = {data_config["target"], config["regression"]["target"]}
+    missing = [c for c in columns if c not in raw.columns and c not in targets]
+    if missing:
+        raise ValueError(f"The new data is missing {len(missing)} column(s) the models were trained with: "
+                         f"{', '.join(missing)}. Use the columns of test.csv.")
+    raw = raw.copy()
+    for column in numeric:
+        if column in raw.columns and not pd.api.types.is_numeric_dtype(raw[column]):
+            raw[column] = pd.to_numeric(raw[column].replace(r"^\s*$", None, regex=True), errors="coerce")
+    return raw
+
+
 def load_scoring_data(path_or_frame, config: dict) -> pd.DataFrame:
-    """New purchases (test.csv or a client's row): the same row-wise cleaning, never dropping a row."""
+    """New purchases (test.csv or a client's row): checked, then the same row-wise cleaning, never dropping a row."""
     raw = load_data(path_or_frame) if isinstance(path_or_frame, str) else path_or_frame.copy()
+    raw = check_new_data(raw, config)
     return enrich(clean_data(raw, config["data"], drop_blank_rows=False), config["data"])
 
 

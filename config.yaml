@@ -47,7 +47,7 @@ data:
     - "prior_mean_gap_days"
     - "spend_365d"
   # Missing values recovered from identities of the same row (train and test, uses only the row; only fills
-  # missing values). Each identity holds exactly on every row where both sides are known (notebooks/w3_cleaning.ipynb).
+  # missing values). Each identity holds exactly on every row where both sides are known (notebooks/data_cleaning.ipynb).
   # The history columns are cumulative: tenure = (sum of the gaps between prior purchases) + days since the last one.
   derive_columns:
     - column: "days_since_previous_purchase"      # one prior purchase: it was the first one
@@ -92,10 +92,14 @@ test_set:
 preprocessing:
   # Encoder for the categoricals (target / onehot / ordinal / count) and scaler for the numerics (robust / standard /
   # minmax / none). target + robust is within noise of the best pair on the date-gap folds, no scaling is clearly worse
-  # for logistic regression, and trees don't depend on either (notebooks/w4_preprocessing_cv.ipynb).
+  # for logistic regression, and trees don't depend on either (notebooks/preprocessing_and_cross_validation.ipynb).
   encoder: "target"
   scaler: "robust"
-  numeric_strategy: "median"
+  numeric_strategy: "median"      # median | mean | knn | iterative (MICE) | random_forest (missForest); notebooks/missing_values.ipynb
+  knn_neighbors: 5                # knn
+  imputer_max_iter: 10            # iterative: rounds over the columns
+  imputer_forest_iter: 3          # random_forest: rounds (each round grows one forest per column with gaps, so it is slow)
+  imputer_n_estimators: 20        # random_forest: trees per column
   # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
   categorical_strategy: "constant"
   categorical_fill_value: "missing"
@@ -175,7 +179,7 @@ feature_engineering:
 
 feature_selection:
   enabled: true
-  min_votes: 2
+  min_votes: 1   # tuning picks 1 every time; 2 keeps only 12-15 features and an unstable set (notebooks/feature_selection.ipynb)
   random_state: 42
 
 cv:
@@ -213,7 +217,22 @@ evaluation:
 # The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
 # a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
 # Assess one model with: python main.py assess --model <name>
+# "ensemble" = the mean of the models in `ensemble` below (an option, not the default: see that block).
 model: "auto"
+
+# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble).
+# notebooks/combining_models.ipynb: in our tests this mean beat the single logistic regression that "auto" picks in the
+# folds (CV ROC-AUC 0.788 -> 0.794, p 0.016), the backtest (F1 0.752 -> 0.757) and the hold-out (F1 0.794 -> 0.801).
+# Not the default yet: explanations (explain, client reasons) still need one model, and we still have to decide it as a group.
+ensemble:
+  members: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost"]
+  # Per-member preprocessing overrides: ordinal encoding helped the three tree models (same notebook).
+  preprocessing:
+    random_forest: {encoder: "ordinal"}
+    hist_gradient_boosting: {encoder: "ordinal"}
+    xgboost: {encoder: "ordinal"}
+  # Threshold from the out-of-fold and hold-out probabilities pooled (notebooks/metrics_and_threshold.ipynb); false = out-of-fold only.
+  pool_holdout_threshold: true
 
 models:
   - name: "logistic_regression"
@@ -257,7 +276,7 @@ selection:
                          # (looser); default one_se
   complexity_order:      # simplest first
     classification: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
-    regression: ["linear_regression", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
+    regression: ["linear_regression", "ridge", "random_forest", "hist_gradient_boosting", "xgboost", "lightgbm"]
 
 tuning:
   enabled: true
@@ -338,11 +357,19 @@ regression:
   # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
   # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
   smearing: false
+  # Bias correction of the EUR prediction (src/bias_correction.py, reports/REGRESSOR_BIAS.md): "none" = plain expm1 of the log-scale
+  # prediction (about the median spend, so totals come out low); "smearing" = Duan: exp(prediction) x mean(exp(residual)) - 1;
+  # "ratio" = expm1(prediction) x sum(real) / sum(predicted). The factor is estimated on the out-of-fold predictions of the
+  # date-gap folds (training part), applied to every candidate during model selection, and stored in the saved regressor.
+  bias_correction: "none"
   # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
   log_target: true
   models:
     - name: "linear_regression"
       class: "LinearRegression"
+      params: {}
+    - name: "ridge"                       # regularised linear regression; better CV, tied hold-out (notebooks/spend_regression.ipynb)
+      class: "Ridge"
       params: {}
     - name: "random_forest"
       class: "RandomForestRegressor"
@@ -373,6 +400,9 @@ regression:
     random_state: 42
     cache: true
     search_spaces:
+      ridge:
+        model__alpha: {type: float, low: 0.01, high: 1000.0, log: true}
+        select__min_votes: {type: int, low: 1, high: 3}
       random_forest:
         model__n_estimators: {type: int, low: 100, high: 600, log: true}
         model__max_depth: {type: int, low: 3, high: 20}
@@ -399,6 +429,17 @@ regression:
         model__min_child_samples: {type: int, low: 5, high: 200, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
+
+# Purchase history shown by `python main.py client` and the dashboard (src/history.py).
+history:
+  # A new customer's first purchase is "high-volume" when its gross amount is at or above this quantile of the first-purchase amounts
+  # of the training data; then the client / dashboard also show the purchase details, how similar first-time buyers behaved and the reasons.
+  high_volume_first_purchase_quantile: 0.90
+  # Similar first-time buyers = same region AND same amount quartile; with fewer customers than this, fall back to the same quartile
+  # in any region, then to all first-time buyers.
+  min_similar_group: 30
+  # Purchases listed by the client by default (--history all / --history N / --since YEAR change it).
+  default_last_n: 10
 
 # `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
 explain:
