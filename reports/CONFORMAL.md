@@ -12,7 +12,7 @@ The regressor gives one number per customer, "if this customer returns, they wil
 it only holds if the future behaves like the past errors the interval was built from.
 
 How it is built (split conformal prediction): take the errors the model made on rows it had not seen (the out-of-fold errors, measured on the log scale, `|log1p(real) - log1p(predicted)|`), find the error size that 80% of them stayed below (with a small correction for having a finite number of them),
-and put that margin around every new prediction on the log scale. Back on the euro scale the interval is asymmetric (a prediction of 800 EUR gives, for example, 190 to 3,300 EUR): spending can fall by 100% at most but can rise a lot. The point prediction is always inside.
+and put that margin around every new prediction on the log scale. Back on the euro scale the interval is asymmetric (a prediction of 800 EUR gives, for example, about 200 to 3,300 EUR): spending can fall by 100% at most but can rise a lot. The point prediction is always inside.
 
 ## Why the data are not exchangeable, and the weighted version
 
