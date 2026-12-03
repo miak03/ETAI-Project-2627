@@ -46,7 +46,7 @@ def measure_classifier(config, params, model_name="random_forest") -> dict:
 def measure_regressor(config, model_name="linear_regression") -> dict:
     ctx = setup_regression(config)
     reg = config["regression"]
-    pipe = build_pipeline(ctx["prep"], find_model(reg["models"], model_name), reg.get("feature_selection"), target_type="continuous")
+    pipe = build_pipeline(ctx["prep"], find_model(reg["models"], model_name), reg.get("feature_selection", config.get("feature_selection")), target_type="continuous")
     scorers = build_scorers(reg["metrics"], regression=True)
     scores, _ = cross_validate_pipeline(pipe, ctx["X_train"], np.log1p(ctx["y_train"]), ctx["cv"], scorers, reg["selection_metric"], regression=True)
     pred = np.expm1(pipe.fit(ctx["X_train"], np.log1p(ctx["y_train"])).predict(ctx["X_holdout"]))
@@ -84,21 +84,19 @@ def a1():
 
 
 def a2():
-    config = load_config("config.yaml")
-    reg = config["regression"]
-    print("regression preprocessing now:", reg.get("preprocessing"), "| feature_selection:", reg.get("feature_selection"))
-    print("classification preprocessing:", {k: v for k, v in config["preprocessing"].items() if k in ("categorical_strategy", "min_level_count", "encoder", "scaler")},
+    config = load_config("config.yaml")          # the unified state (the regression-only blocks were removed after this measurement)
+    old = copy.deepcopy(config)
+    old["regression"]["preprocessing"] = {"categorical_strategy": "most_frequent", "min_level_count": None}
+    old["regression"]["feature_selection"] = {"enabled": True, "min_votes": 2, "random_state": 42}
+    print("old regression settings: most-frequent categories, no rare-level grouping, min_votes 2")
+    print("classification settings:", {k: v for k, v in config["preprocessing"].items() if k in ("categorical_strategy", "min_level_count", "encoder", "scaler")},
           "| feature_selection:", config["feature_selection"])
-    before = measure_regressor(config)
-    changed = copy.deepcopy(config)
-    changed["regression"]["preprocessing"] = {}                                      # inherit the top-level (classification) preprocessing
-    changed["regression"]["feature_selection"] = copy.deepcopy(config["feature_selection"])
-    after = measure_regressor(changed)
+    before, after = measure_regressor(old), measure_regressor(config)
     diff = after["fold_rmse"] - before["fold_rmse"]
     plain, corr = stats.ttest_rel(after["fold_rmse"], before["fold_rmse"]), corrected_paired_test(before["fold_rmse"], after["fold_rmse"], before["ratio"])
-    print(f"\n{'':30s} {'CV RMSE (EUR)':>20s} {'hold-out RMSE':>14s} {'MAE':>9s} {'R2':>8s}")
-    for label, r in (("A2 before (regression settings)", before), ("A2 after (classification settings)", after)):
-        print(f"{label:30s} {np.mean(r['fold_rmse']):9.1f} ± {np.std(r['fold_rmse'], ddof=1):6.1f}     {r['hold']['rmse']:14.1f} {r['hold']['mae']:9.1f} {r['hold']['r2']:8.4f}")
+    print(f"\n{'':34s} {'CV RMSE (EUR)':>20s} {'hold-out RMSE':>14s} {'MAE':>9s} {'R2':>8s}")
+    for label, r in (("A2 before (regression-only settings)", before), ("A2 after (classification settings)", after)):
+        print(f"{label:34s} {np.mean(r['fold_rmse']):9.1f} ± {np.std(r['fold_rmse'], ddof=1):6.1f}     {r['hold']['rmse']:14.1f} {r['hold']['mae']:9.1f} {r['hold']['r2']:8.4f}")
     print(f"per-fold RMSE before {np.round(before['fold_rmse'], 1).tolist()}\nper-fold RMSE after  {np.round(after['fold_rmse'], 1).tolist()}")
     print(f"paired RMSE difference (after - before): {np.round(diff, 1).tolist()}, mean {diff.mean():+.1f}, paired t p = {plain.pvalue:.3f}, corrected p = {corr['p_value']:.3f} (positive = after is worse)")
 

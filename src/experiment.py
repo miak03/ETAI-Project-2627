@@ -333,7 +333,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
     """Assess one regressor (EUR metrics) on the training part, then evaluate it on the hold-out returners."""
     config, cv = ctx["config"], ctx["cv"]
     reg_cfg = config["regression"]
-    tuning_cfg, selection_cfg = reg_cfg.get("tuning", {}), reg_cfg.get("feature_selection", {})
+    tuning_cfg, selection_cfg = reg_cfg.get("tuning", {}), reg_cfg.get("feature_selection", config.get("feature_selection", {}))
     metrics, selection = reg_cfg["metrics"], reg_cfg["selection_metric"]
     model_cfg = find_model(reg_cfg["models"], model_name)
     # A model can opt out of the log target (log_target: false) and train on the raw EUR spend; its
