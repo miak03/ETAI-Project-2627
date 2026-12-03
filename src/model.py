@@ -170,31 +170,6 @@ class CustomerWeightedPipeline(Pipeline):
         return super().fit(X, y, **params)
 
 
-class SmearedPipeline(Pipeline):
-    """Regression pipeline trained on log1p(spend) whose EUR predictions are multiplied by a smearing factor.
-
-    Back-transforming a log-scale prediction gives roughly the median, not the mean. The factor is
-    mean(exp(residual)) of the training rows, recomputed on every fit. With smear=False it behaves like
-    a plain Pipeline.
-    """
-
-    def __init__(self, steps, *, memory=None, verbose=False, smear=False):
-        super().__init__(steps, memory=memory, verbose=verbose)
-        self.smear = smear
-
-    def fit(self, X, y=None, **params):
-        super().fit(X, y, **params)
-        if self.smear:
-            self.smear_factor_ = float(np.mean(np.exp(np.asarray(y, dtype=float) - super().predict(X))))
-        return self
-
-    def predict(self, X, **params):
-        pred = super().predict(X, **params)
-        if self.smear:
-            pred = np.log1p(np.expm1(pred) * self.smear_factor_)
-        return pred
-
-
 class MeanEnsemble(ClassifierMixin, BaseEstimator):
     """The plain mean of several fitted pipelines' probabilities (`model: "ensemble"`, config `ensemble`).
 
@@ -223,14 +198,13 @@ class MeanEnsemble(ClassifierMixin, BaseEstimator):
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,
                    target_type: str = "binary", customer_column: str | None = None,
-                   smearing: bool = False, memory=None) -> Pipeline:
+                   memory=None) -> Pipeline:
     """The estimator that is cross-validated, tuned and refit: preprocess -> (select) -> model.
 
     Every learned step is re-fitted on the training part of each fold. Step names address
     hyperparameters from outside (`model__max_depth`, `select__min_votes`). `memory` (a folder) caches
     the fitted preprocessing and selection, so tuning the model doesn't refit them in every trial.
-    `target_type` is "binary" or "continuous"; `customer_column` turns on customer-weighted training;
-    `smearing` (regression on a log target) corrects the back-transformed predictions.
+    `target_type` is "binary" or "continuous"; `customer_column` turns on customer-weighted training.
     """
     regression = target_type == "continuous"
     steps = [("prep", build_preprocessor(preprocessing_config, target_type=target_type))]
@@ -239,6 +213,4 @@ def build_pipeline(preprocessing_config: dict, model_config: dict, selection_con
                                              random_state=selection_config.get("random_state", 42),
                                              regression=regression)))
     steps.append(("model", build_model(model_config)))
-    if smearing:
-        return SmearedPipeline(steps, smear=True, memory=memory)
     return CustomerWeightedPipeline(steps, customer_column=customer_column, memory=memory)

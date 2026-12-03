@@ -293,9 +293,7 @@ def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.nda
     lime = LimeTabularExplainer(background_Z, feature_names=explainer.names, mode="regression" if regression else "classification",
                                 discretize_continuous=True, random_state=seed)
     if regression:
-        fn = lambda Z: model_output(
-            explainer.model, np.asarray(Z), explainer.scale, explainer.pipeline
-        )
+        fn = lambda Z: model_output(explainer.model, np.asarray(Z), explainer.scale)
     else:
         positive = positive_class_index(explainer.model)
         def fn(Z):

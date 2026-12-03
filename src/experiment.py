@@ -354,8 +354,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
                                               regression=True)
     floor = floor_scores["validation"].mean()
 
-    pipeline = build_pipeline(ctx["prep"], model_cfg, selection_cfg, target_type="continuous",
-                              smearing=reg_cfg.get("smearing", False) and log_target, memory=memory)
+    pipeline = build_pipeline(ctx["prep"], model_cfg, selection_cfg, target_type="continuous", memory=memory)
     untuned_scores, _ = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection,
                                                 regression=True)
     untuned = untuned_scores["validation"].mean()

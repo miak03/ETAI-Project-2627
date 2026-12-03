@@ -7,7 +7,7 @@ Nothing deployed was changed: `models/`, `results/ATI_Group_17_Version14.csv` an
 
 ## 1. Verified: the target is transformed
 
-`regression.log_target: true`: the regressor is trained on `log1p(spend)` and its prediction is back-transformed with `expm1` (the in-pipeline Duan smearing, `regression.smearing`, is off).
+`regression.log_target: true`: the regressor is trained on `log1p(spend)` and its prediction is back-transformed with `expm1` (an older in-pipeline smearing switch, `regression.smearing`, was off and has since been removed: `regression.bias_correction: smearing` is the same method, estimated on out-of-fold predictions).
 So the hypothesis' premise holds.
 
 ## 2. The problem in simple words

@@ -61,7 +61,7 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
 | `src/features.py` | Row-wise engineered features from the config, and date features. |
 | `src/splits.py` | Date-gap folds and hold-out. |
-| `src/model.py` | Model registry, `VoteSelector` feature selection, customer-weighted / smeared pipelines, `build_pipeline`. |
+| `src/model.py` | Model registry, `VoteSelector` feature selection, customer-weighted pipelines, `build_pipeline`. |
 | `src/tuning.py` | Optuna tuning and nested cross-validation. |
 | `src/metrics.py` | Scorers (EUR scorers for the regression), cross-validation with out-of-fold predictions, F1 threshold, hold-out and customer metrics, reports, paired t-test. |
 | `src/experiment.py` | The steps the commands share: set up a task, assess a model, refit it. |

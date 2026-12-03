@@ -127,8 +127,7 @@ def test_feature_selection_count_names_and_order_are_validated():
     assert ex.model_values.shape == (12, len(ex.model_names))
 
 
-@pytest.mark.parametrize("smearing", [False, True])
-def test_regression_smearing_output_scale(smearing):
+def test_regression_output_scale():
     X, _ = _data()
     y = np.log1p(np.exp(2 + 0.5 * X.a + 0.2 * X.b))
     spend = np.expm1(y)
@@ -136,7 +135,6 @@ def test_regression_smearing_output_scale(smearing):
         PREP,
         {"class": "LinearRegression", "params": {}},
         target_type="continuous",
-        smearing=smearing,
     ).fit(X, y)
     explainer = ModelExplainer(
         {"task": "regression", "pipeline": pipe, "log_target": True},

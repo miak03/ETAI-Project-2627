@@ -165,7 +165,7 @@ def big_spender_section(r: dict) -> str:
     under_ratios = ratio_values[[d - 1 for d in under]] if under else np.array([])
     sentence = (f"Yes: the regressor underestimates high spenders (deciles {under[0]} to {under[-1]} are predicted at {under_ratios.min():.0f}% to "
                 f"{under_ratios.max():.0f}% of what was really spent, the top 10% at {top['predicted_%_of_real']:.0f}%: {top.mean_predicted:,.0f} EUR predicted vs {top.mean_real:,.0f} EUR real) "
-                f"and overestimates the smallest spenders (deciles {', '.join(map(str, over))}), consistent with the regressor being trained on log1p(spend) and back-transformed, which gives about the median rather than the mean of the spend (smearing is off), on top of the usual pull towards the middle.") if under else "No decile is underestimated by more than 10%."
+                f"and overestimates the smallest spenders (deciles {', '.join(map(str, over))}), consistent with the regressor being trained on log1p(spend) and back-transformed, which gives about the median rather than the mean of the spend (no bias correction), on top of the usual pull towards the middle.") if under else "No decile is underestimated by more than 10%."
     gap = parts.gap.sum()
     k = r["known"] & r["returned"]
     real_k, pred_k = r["real"][k], r["spend_if_returning"][k]
