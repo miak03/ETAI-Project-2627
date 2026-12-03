@@ -22,7 +22,7 @@ from sklearn.exceptions import ConvergenceWarning
 
 from src import bias_correction
 from src.data import classification_xy, load_training_data, regression_xy, split_numeric_categorical
-from src.evaluate import (
+from src.metrics import (
     build_scorers,
     choose_threshold,
     f1_threshold,
@@ -36,7 +36,7 @@ from src.evaluate import (
 )
 from src.model import MeanEnsemble, build_pipeline
 from src.results import cleaning_report
-from src.signal import detect_noise
+from src.signal_check import detect_noise
 from src.splits import describe_splits, make_splits
 from src.tuning import nested_cross_validate, summarize_nested, tune_pipeline
 

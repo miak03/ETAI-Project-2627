@@ -59,7 +59,7 @@ def run(variant: str) -> None:
 
 
 def analyse() -> None:
-    from src.evaluate import corrected_paired_test, customer_report, validation_train_ratio
+    from src.metrics import corrected_paired_test, customer_report, validation_train_ratio
     from src.experiment import setup_classification
     from src.history import settings  # noqa: F401  (import check only)
     from src.predict import predict_purchases

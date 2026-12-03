@@ -21,7 +21,7 @@ from sklearn.metrics import f1_score
 
 from src.calibration import ProbabilityCalibrator, calibration_scores, crossfit_calibrated, reliability_table
 from src.commands.explain import ensure_models
-from src.evaluate import build_scorers, cross_validate_pipeline, f1_threshold, fold_f1_at_threshold
+from src.metrics import build_scorers, cross_validate_pipeline, f1_threshold, fold_f1_at_threshold
 from src.experiment import setup_classification
 from src.results import load_model
 

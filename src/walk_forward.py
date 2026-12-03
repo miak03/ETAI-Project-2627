@@ -118,7 +118,7 @@ def predict_walk_forward(X_train, y_train, spend_train, dates_train, X_test, dat
 
 def threshold_from_out_of_fold(config: dict):
     """A `reestimate_threshold` callback: the F1-optimal threshold of the out-of-fold probabilities of the available rows (date-gap folds)."""
-    from src.evaluate import build_scorers, cross_validate_pipeline, f1_threshold
+    from src.metrics import build_scorers, cross_validate_pipeline, f1_threshold
     from src.splits import date_gap_splits
 
     def callback(make_classifier, X, y, dates):

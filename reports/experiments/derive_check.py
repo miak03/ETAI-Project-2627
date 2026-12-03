@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.config import load_config
 from src.data import load_data
-from src.evaluate import corrected_paired_test, validation_train_ratio
+from src.metrics import corrected_paired_test, validation_train_ratio
 from src.experiment import setup_classification
 from src.predict import predict_purchases
 from src.preprocessing import clean_data

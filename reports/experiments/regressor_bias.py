@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from src import bias_correction as bc
 from src.config import load_config
 from src.commands.evaluate import build_report, hold_out_predictions
-from src.evaluate import corrected_paired_test, regression_metrics, validation_train_ratio
+from src.metrics import corrected_paired_test, regression_metrics, validation_train_ratio
 from src.experiment import assess_regressor, setup_regression
 from src.results import load_model
 from src.selection import select_model

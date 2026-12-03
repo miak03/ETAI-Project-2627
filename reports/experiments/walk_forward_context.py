@@ -17,7 +17,7 @@ from sklearn.metrics import roc_auc_score
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.config import load_config
-from src.evaluate import customer_report
+from src.metrics import customer_report
 from src.experiment import find_model, setup_classification
 from src.model import build_pipeline
 from src.walk_forward import training_mask, window_mask, windows

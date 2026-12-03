@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 from src.bias_correction import bundle_eur
 from src.config import load_config
 from src.data import classification_xy, load_training_data
-from src.evaluate import build_scorers, cross_validate_pipeline, customer_report, f1_threshold
+from src.metrics import build_scorers, cross_validate_pipeline, customer_report, f1_threshold
 from src.experiment import setup_classification
 from src.splits import date_gap_splits
 from src.walk_forward import training_mask, window_mask, windows

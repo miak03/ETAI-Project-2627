@@ -63,11 +63,11 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/splits.py` | Date-gap folds and hold-out. |
 | `src/model.py` | Model registry, `VoteSelector` feature selection, customer-weighted / smeared pipelines, `build_pipeline`. |
 | `src/tuning.py` | Optuna tuning and nested cross-validation. |
-| `src/evaluate.py` | Scorers (EUR scorers for the regression), cross-validation with out-of-fold predictions, F1 threshold, hold-out and customer metrics, reports, paired t-test. |
+| `src/metrics.py` | Scorers (EUR scorers for the regression), cross-validation with out-of-fold predictions, F1 threshold, hold-out and customer metrics, reports, paired t-test. |
 | `src/experiment.py` | The steps the commands share: set up a task, assess a model, refit it. |
 | `src/predict.py` | Prediction with the saved models (classification, then spend for the predicted returners). |
 | `src/results.py` | Saving models, run reports, the scoreboard and the versioned submission. |
-| `src/signal.py` | Permutation test of each feature's mutual information with the target (noise detection). |
+| `src/signal_check.py` | Permutation test of each feature's mutual information with the target (noise detection). |
 | `notebooks/` | Exploration and decision notebooks. |
 
 ## Run the pipeline

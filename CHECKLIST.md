@@ -8,7 +8,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 
 - ✅ Repo scaffold in the practical-class structure: a single entry point `main.py` (no command = the whole pipeline; commands `train`, `predict`, `client`, `compare`, `assess`, `experiment`, `explain`, `dashboard`), logic in `src/commands/` and `src/`, dashboard in `app/`, scoreboard `results/runs.csv` and per-run reports.
 - ✅ Data loading + cleaning + feature engineering (`src/data.py`, `src/preprocessing.py`, `src/features.py`).
-- ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal.py`).
+- ✅ `notebooks/miguel_eda.ipynb` — EDA + cleaning + generic noise detection (`src/signal_check.py`).
 - ✅ Classification pipeline end-to-end (Phase 2): preprocessing, feature engineering, feature selection, 5 algorithms, tuning, metric, Kaggle submission.
 - ✅ Regression (Phase 3); ✅ deployment (Phase 4: train / predict / client work; client still takes a full purchase row) and a commercial dashboard (`app/dashboard.py`, `python main.py dashboard`; run `python main.py` first); 🟡 explainability (Phase 5: SHAP + cross-checks done, report text is a draft), ⬜ packaging (Phase 6).
 
@@ -24,7 +24,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Row-wise validity rules (`row_constraints`): placeholder/inflated `spend_365d` and impossible `prior_max_purchase_value` → NaN (train and test).
 - ✅ Customer-weighted evaluation (weighted by 1/rows of customer, without top-10 customers) and optional customer-weighted training (`training.customer_weighting`, on).
 - ✅ Document every cleaning decision with its rationale — `notebooks/miguel_eda.ipynb` §2 and `notebooks/data_cleaning.ipynb` (verdict table + ablation).
-- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
+- ✅ Assess `random_noise` and detect other noisy features generically — `src/signal_check.py` (`detect_noise`), `notebooks/miguel_eda.ipynb` §7, §9.
 
 ## Phase 2 — Classification pipeline (`repeat_purchase_90d`) — 5 points
 - ✅ Leak-safe preprocessing inside the pipeline (`src/model.py`): median/most-frequent impute, winsorize (1–99%), `RobustScaler`, `TargetEncoder`.
