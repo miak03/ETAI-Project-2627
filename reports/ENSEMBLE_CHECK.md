@@ -90,3 +90,27 @@ The ensemble does look slightly better on ROC-AUC, in 4 of 5 folds and on the ho
 
 For the report: *"Averaging four tuned models raised the cross-validated ROC-AUC from 0.786 to 0.795 and the hold-out F1 from 0.791 to 0.801, but the cross-validated F1 gain (+0.002) was not statistically distinguishable from zero (paired p = 0.42), and the ensemble would be harder to explain; we therefore kept the single random forest."*
 The configuration comment in `config.yaml` that says the ensemble beat the single model refers to the logistic regression that `auto` picked at the time; against today's random forest the gap is no longer significant (that comment was not changed).
+
+## Re-test with 10 shorter folds (review round, after the model fixes)
+
+Same rule fixed in advance (adopt only if the CV F1 is better with a paired p < 0.05 **and** the hold-out F1 with the out-of-fold threshold is not lower), same 98-day gap, but **10 date-gap folds instead of 5** (shorter folds, more evidence for the paired test), run with the config after the review fixes
+(`document_series` dropped, one preprocessing block, no class weights, `min_votes` tuned): `python reports/experiments/ensemble_check.py run single10`, `run ensemble10`, `analyse single10 ensemble10` (output: `reports/experiments/ensemble_check_10folds_output.txt`).
+Without class weights the single model that `auto` picks is now the **logistic regression** (not the random forest); the thresholds of both sides come from out-of-fold probabilities only.
+
+| | CV F1 | CV ROC-AUC | Threshold | Hold-out F1 | Hold-out ROC-AUC | Customer-weighted ROC-AUC | Precision / recall |
+|---|---|---|---|---|---|---|---|
+| Single: logistic regression | 0.7412 ± 0.0484 | 0.7768 ± 0.0493 | 0.3708 | 0.7800 | 0.7959 | 0.7768 | 0.756 / 0.806 |
+| Ensemble (mean of 4) | 0.7460 ± 0.0493 | 0.7816 ± 0.0469 | 0.3683 | 0.7942 | 0.8075 | 0.7844 | 0.759 / 0.833 |
+| *Reference only, optimistic:* ensemble with the hold-out pooled into the threshold (0.3603) | | | | *0.7973* | | | |
+
+(The single candidates under the 10 folds, CV F1: random forest 0.7458, LightGBM 0.7427, XGBoost 0.7415, logistic regression 0.7412, histogram gradient boosting 0.7382: all inside one standard error, so the simplest, logistic regression, wins.)
+
+| Paired comparison, ensemble - single | Difference per fold | Mean | Sd | Better in | p, paired t | p, corrected |
+|---|---|---|---|---|---|---|
+| CV F1 | +0.0044, +0.0100, +0.0078, +0.0049, +0.0141, +0.0236, -0.0022, +0.0056, -0.0242, +0.0034 | +0.0047 | 0.0123 | 8 of 10 folds | **0.25** | 0.59 |
+| CV ROC-AUC | -0.0015, +0.0082, +0.0123, +0.0033, -0.0023, +0.0123, +0.0016, -0.0027, -0.0053, +0.0220 | +0.0048 | 0.0087 | 6 of 10 folds | 0.12 | 0.44 |
+
+On the hold-out the ensemble is ahead (F1 +0.0142, paired bootstrap 95% interval [+0.002, +0.026]), and 64 of 986 Kaggle rows would change class (16 "returns" to "does not", 48 the other way; 730 vs 698 predicted returners). Training took 8.1 min (ensemble) vs 11.5 min (five single candidates).
+
+**Result: the same decision.** More folds raised the power a little (the CV F1 p-value went from 0.42 to 0.25, the ensemble is better in 8 of 10 folds) but the F1 difference (+0.005) is still about a third of its fold-to-fold spread, so the rule is not met: **the ensemble is not adopted**; `model: "auto"` stays.
+`ensemble.pool_holdout_threshold` is now `false` in the config (the hold-out must not help choose the threshold) and the comment above the `ensemble` block describes both comparisons.
