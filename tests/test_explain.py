@@ -7,7 +7,18 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.explain import LOG_ODDS, LOG_SPEND, PROBABILITY, ModelExplainer, group_map, reasons
+from src.explain import (
+    LOG_ODDS,
+    LOG_SPEND,
+    PROBABILITY,
+    EUR,
+    ModelExplainer,
+    group_map,
+    reasons,
+    positive_class_index,
+    transformed_feature_metadata,
+    reconstruction_diagnostics,
+)
 from src.model import build_pipeline
 
 PREP = {"numeric_features": ["a", "b", "c", "d"], "categorical_features": ["cat"], "random_state": 0}
@@ -52,6 +63,125 @@ def test_regressor_additivity_log_scale():
 
 def test_groups_cover_names():
     assert group_map(["a", "z"], {"g": ["a"]}) == {"a": "g", "z": "other"}
+
+
+def test_reversed_binary_class_order_uses_class_label_one():
+    X, y = _data()
+    y_reversed = 1 - y
+    pipe = build_pipeline(PREP, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y_reversed)
+    model = pipe.named_steps["model"]
+    assert model.classes_.tolist() == [0, 1]
+
+    # Exercise a genuinely reversed ordering without changing the estimator's fitted probabilities.
+    model.classes_ = np.array([1, 0])
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
+    assert positive_class_index(model) == 0
+    ex = explainer.explain(X.iloc[:12], check_additivity=False)
+    assert np.abs(ex.base + ex.values.sum(1) - ex.output).max() < 1e-6
+
+
+def test_multiclass_classification_fails_clearly():
+    X, _ = _data()
+    y = np.tile([0, 1, 2], 100)
+    pipe = build_pipeline(PREP, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
+    with pytest.raises(ValueError, match="Multiclass classification is unsupported"):
+        ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
+
+
+def test_onehot_names_map_back_to_original_features():
+    X, y = _data()
+    prep = {**PREP, "encoder": "onehot"}
+    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
+    names, sources = transformed_feature_metadata(pipe)
+    assert "cat_x" in names
+    assert sources[names.index("cat_x")] == "cat"
+
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
+    ex = explainer.explain(X.iloc[:12], check_additivity=False)
+    assert ex.raw["cat_x"].tolist() == X.iloc[:12]["cat"].tolist()
+
+
+@pytest.mark.parametrize("encoder", ["onehot", "ordinal", "count", "target"])
+def test_supported_encoders_handle_missing_and_unseen_categories(encoder):
+    X, y = _data(n=120)
+    prep = {**PREP, "encoder": encoder}
+    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
+    scoring = X.iloc[:10].copy()
+    scoring["cat"] = ["new_level"] * 5 + [None] * 5
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(40, random_state=0))
+    ex = explainer.explain(scoring, check_additivity=False)
+    assert ex.values.shape[0] == 10
+    assert ex.output.shape == (10,)
+
+
+def test_feature_selection_count_names_and_order_are_validated():
+    X, y = _data()
+    pipe = build_pipeline(
+        PREP,
+        {"class": "LogisticRegression", "params": {"max_iter": 500}},
+        selection_config={"enabled": True, "min_votes": 1, "random_state": 0},
+    ).fit(X, y)
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
+    ex = explainer.explain(X.iloc[:12], check_additivity=False)
+    assert ex.values.shape == (12, len(ex.names))
+    assert ex.model_values.shape == (12, len(ex.model_names))
+
+
+@pytest.mark.parametrize("smearing", [False, True])
+def test_regression_smearing_output_scale(smearing):
+    X, _ = _data()
+    y = np.log1p(np.exp(2 + 0.5 * X.a + 0.2 * X.b))
+    spend = np.expm1(y)
+    pipe = build_pipeline(
+        PREP,
+        {"class": "LinearRegression", "params": {}},
+        target_type="continuous",
+        smearing=smearing,
+    ).fit(X, y)
+    explainer = ModelExplainer(
+        {"task": "regression", "pipeline": pipe, "log_target": True},
+        X.sample(80, random_state=0),
+    )
+    ex = explainer.explain(X.iloc[:12])
+    assert ex.scale == LOG_SPEND
+    actual = np.asarray(pipe.predict(X.iloc[:12]), dtype=float)
+    assert np.abs(ex.output - actual).max() < 1e-8
+    assert np.abs(ex.base + ex.values.sum(1) - ex.output).max() < 1e-8
+
+
+def test_raw_eur_regression_scale():
+    X, _ = _data()
+    spend = 100 + 20 * X.a + 10 * X.b
+    pipe = build_pipeline(PREP, {"class": "LinearRegression", "params": {}}, target_type="continuous").fit(X, spend)
+    explainer = ModelExplainer(
+        {"task": "regression", "pipeline": pipe, "log_target": False},
+        X.sample(80, random_state=0),
+    )
+    ex = explainer.explain(X.iloc[:12])
+    assert ex.scale == EUR
+    assert np.abs(ex.output - pipe.predict(X.iloc[:12])).max() < 1e-8
+
+
+def test_reconstruction_diagnostics_mean_and_max_error():
+    base = np.array([1.0, 2.0])
+    values = np.array([[0.1, 0.2], [-0.1, 0.3]])
+    output = np.array([1.30, 2.20])
+    diagnostics = reconstruction_diagnostics(base, values, output, PROBABILITY)
+    reconstructed = base + values.sum(axis=1)
+    error = np.abs(reconstructed - output)
+    assert diagnostics["mean_absolute_error"] == pytest.approx(error.mean())
+    assert diagnostics["max_absolute_error"] == pytest.approx(error.max())
+    assert diagnostics["passed"] is True
+
+
+def test_explained_object_contains_reconstruction_diagnostics():
+    X, y = _data(n=180)
+    pipe = build_pipeline(PREP, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(60, random_state=0))
+    ex = explainer.explain(X.iloc[:8])
+    assert ex.reconstruction["mean_absolute_error"] >= 0
+    assert ex.reconstruction["max_absolute_error"] >= ex.reconstruction["mean_absolute_error"]
+    assert ex.reconstruction["passed"] is True
 
 
 def test_saved_models_additivity():
