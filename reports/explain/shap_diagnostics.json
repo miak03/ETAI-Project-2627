@@ -1,0 +1,54 @@
+{
+  "classifier": {
+    "deployment": {
+      "background_rows": 200,
+      "background_seed": 42,
+      "max_absolute_error": 7.105427357601002e-15,
+      "mean_absolute_error": 4.020899007034923e-16,
+      "model_role": "final deployment pipeline",
+      "passed": true,
+      "population": "test.csv",
+      "scale": "log-odds",
+      "task": "classification",
+      "tolerance": 0.0001
+    },
+    "holdout_evaluation": {
+      "background_rows": 200,
+      "background_seed": 42,
+      "max_absolute_error": 7.105427357601002e-15,
+      "mean_absolute_error": 4.0551366407918854e-16,
+      "model_role": "pipeline refit on eligible training rows only",
+      "passed": true,
+      "population": "classification holdout",
+      "scale": "log-odds",
+      "task": "classification",
+      "tolerance": 0.0001
+    }
+  },
+  "regressor": {
+    "deployment": {
+      "background_rows": 200,
+      "background_seed": 42,
+      "max_absolute_error": 1.7763568394002505e-15,
+      "mean_absolute_error": 1.7024921026706255e-16,
+      "model_role": "final deployment pipeline",
+      "passed": true,
+      "population": "test.csv",
+      "scale": "log1p(spend)",
+      "task": "regression",
+      "tolerance": 1e-06
+    },
+    "holdout_evaluation": {
+      "background_rows": 200,
+      "background_seed": 42,
+      "max_absolute_error": 1.7763568394002505e-15,
+      "mean_absolute_error": 2.1394078722703747e-16,
+      "model_role": "pipeline refit on eligible training rows only",
+      "passed": true,
+      "population": "regression holdout",
+      "scale": "log1p(spend)",
+      "task": "regression",
+      "tolerance": 1e-06
+    }
+  }
+}

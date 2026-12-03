@@ -1,0 +1,5 @@
+bundle,population,task,model_role,background_rows,background_seed,scale,tolerance,mean_absolute_error,max_absolute_error,passed
+classifier,test.csv,classification,final deployment pipeline,200,42,log-odds,0.0001,4.020899007034923e-16,7.105427357601002e-15,True
+classifier,classification holdout,classification,pipeline refit on eligible training rows only,200,42,log-odds,0.0001,4.0551366407918854e-16,7.105427357601002e-15,True
+regressor,test.csv,regression,final deployment pipeline,200,42,log1p(spend),1e-06,1.7024921026706255e-16,1.7763568394002505e-15,True
+regressor,regression holdout,regression,pipeline refit on eligible training rows only,200,42,log1p(spend),1e-06,2.1394078722703747e-16,1.7763568394002505e-15,True
