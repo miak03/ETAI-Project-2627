@@ -430,6 +430,18 @@ regression:
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
 
+# Walk-forward prediction of the test set (src/walk_forward.py, reports/WALK_FORWARD.md). PENDING THE TA'S APPROVAL, so it is OFF.
+# `python main.py predict --walk-forward` (only with enabled: true) predicts test.csv window by window: for the window starting at s the
+# classifier and the regressor (the saved bundles' pipelines, never re-tuned) are refit on train.csv plus the test rows dated at least
+# cv.gap_days (98) before s, whose labels are rebuilt from purchases dated before s only, and predict that window's rows. The result goes to a NEW
+# file (results/<candidate_file>), never to an official Version file or to spend_predictions.csv.
+walk_forward:
+  enabled: false
+  step_months: 1                 # retrain every N months, from the first test date
+  reestimate_threshold: false    # false = the saved threshold at every retraining; true = re-estimated from out-of-fold probabilities each time
+  candidate_file: "ATI_Group_17_WalkForward_candidate.csv"
+  spend_candidate_file: "spend_predictions_WalkForward_candidate.csv"
+
 # Purchase history shown by `python main.py client` and the dashboard (src/history.py).
 history:
   # A new customer's first purchase is "high-volume" when its gross amount is at or above this quantile of the first-purchase amounts
