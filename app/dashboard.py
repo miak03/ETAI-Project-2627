@@ -21,7 +21,7 @@ from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to
 from src.explain import reason_text, reasons
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
 from src.conformal import conformal_interval
-from src.drift import drift_table, status as drift_status
+from src.drift import alarm_list, drift_table, status as drift_status
 from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
 from src.revenue_range import revenue_range, simulate_for_bundle
 
@@ -453,17 +453,24 @@ with st.expander("Data drift check (is the new data like the training data?)"):
     if not reference:
         st.info("The saved classifier has no drift reference (retrain it to get one).")
     else:
-        drift = drift_table(reference, model_inputs(purchase, config)[1])
-        counts = drift["status"].value_counts()
-        st.write(f"**{int(counts.get('large', 0))}** features with a large shift (PSI >= 0.25), **{int(counts.get('moderate', 0))}** moderate "
-                 f"(0.1 - 0.25), **{int(counts.get('ok', 0))}** stable, out of {len(drift)} features the model uses.")
-        shown = drift[drift["status"] != "ok"]
+        drift = drift_table(reference, model_inputs(purchase, config)[1], alarm_list(config))
+        behaviour, history = drift[drift["alarm"]], drift[~drift["alarm"]]
+        counts = behaviour["status"].value_counts()
+        st.write(f"**Behaviour features** (decide the alarm): **{int(counts.get('large', 0))}** with a large shift (PSI >= 0.25), **{int(counts.get('moderate', 0))}** moderate "
+                 f"(0.1 - 0.25), **{int(counts.get('ok', 0))}** stable, out of {len(behaviour)}.")
+        columns = {"feature": "Feature", "psi": "PSI", "status": "Shift", "type": "Type"}
+        shown = behaviour[behaviour["status"] != "ok"]
         if shown.empty:
-            st.success("No feature has drifted: the model's inputs look like the training data.")
+            st.success("No behaviour feature has drifted: no retraining needed because of the inputs.")
         else:
-            st.dataframe(shown.rename(columns={"feature": "Feature", "psi": "PSI", "status": "Shift", "type": "Type"}), use_container_width=True, hide_index=True)
-            if (drift["status"] == "large").any():
-                st.warning("Large drift: the model should be retrained on recent data.")
+            st.dataframe(shown.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
+            if (behaviour["status"] == "large").any():
+                st.warning("Large behaviour drift: the model should be retrained on recent data.")
+        if len(history):
+            st.caption(f"History and calendar features ({len(history)}) are expected to grow over time as customers get older and are not used for the alarm: "
+                       f"{int((history['status'] == 'large').sum())} large, {int((history['status'] == 'moderate').sum())} moderate.")
+            with st.expander("Show them"):
+                st.dataframe(history.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
         returned_share = float(predictions["repeat_purchase_90d"].mean())
         st.caption(f"Predicted returners: {returned_share:.1%} of the uploaded purchases; training return rate {reference['base_rate']:.1%}"
                    + ("" if reference.get("predicted_share") is None else f", predicted share on the training part {reference['predicted_share']:.1%}")

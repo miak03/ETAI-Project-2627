@@ -1,66 +1,61 @@
 classifier logistic_regression; reference from 6469 training rows; training return rate 0.560; predicted share on the training part 0.623
-Drift check (PSI of the 27 features the model uses, training vs these 986 rows): 11 large (>= 0.25), 9 moderate (>= 0.1), 7 stable
-  prior_total_spend              PSI  0.562  large
-  prior_purchase_count           PSI  0.502  large
-  prior_max_purchase_value       PSI  0.402  large
+Drift check (PSI, training vs these 986 rows). Behaviour features (17 of the 27 the model uses): 4 large (>= 0.25), 7 moderate (>= 0.1), 6 stable
   recency_ratio                  PSI  0.401  large
-  customer_since_year            PSI  0.381  large
   Total Desc_ Linha              PSI  0.361  large
-  prior_mean_purchase_value      PSI  0.355  large
   gap_regularity                 PSI  0.319  large
-  prior_std_gap_days             PSI  0.288  large
-  purchase_month_cos             PSI  0.273  large
   cost_ratio                     PSI  0.258  large
-  prior_mean_gap_days            PSI  0.223  moderate
   spend_365d                     PSI  0.212  moderate
-  commercial_region              PSI  0.187  moderate
   purchase_frequency             PSI  0.159  moderate
   purchase_count_365d            PSI  0.149  moderate
   days_since_previous_purchase   PSI  0.135  moderate
   avg_item_value                 PSI  0.132  moderate
   avg_recent_order_value         PSI  0.105  moderate
   spend_180d                     PSI  0.100  moderate
-  -> large drift: the model should be retrained on recent data (python main.py --retrain).
+  (history / calendar features, not used for the alarm: 7 large, 2 moderate of 10; they grow by construction as customers get older)
+  -> large behaviour drift: the model should be retrained on recent data (python main.py --retrain).
 Predicted returners 72.0% of these rows vs the training return rate 56.0%; the model predicted 62.3% returners on the training part
 
-all features, test.csv:
-                     feature   psi        type   status
-           prior_total_spend 0.562     numeric    large
-        prior_purchase_count 0.502     numeric    large
-    prior_max_purchase_value 0.402     numeric    large
-               recency_ratio 0.401     numeric    large
-         customer_since_year 0.381     numeric    large
-           Total Desc_ Linha 0.361     numeric    large
-   prior_mean_purchase_value 0.355     numeric    large
-              gap_regularity 0.319     numeric    large
-          prior_std_gap_days 0.288     numeric    large
-          purchase_month_cos 0.273     numeric    large
-                  cost_ratio 0.258     numeric    large
-         prior_mean_gap_days 0.223     numeric moderate
-                  spend_365d 0.212     numeric moderate
-           commercial_region 0.187 categorical moderate
-          purchase_frequency 0.159     numeric moderate
-         purchase_count_365d 0.149     numeric moderate
-days_since_previous_purchase 0.135     numeric moderate
-              avg_item_value 0.132     numeric moderate
-      avg_recent_order_value 0.105     numeric moderate
-                  spend_180d 0.100     numeric moderate
-                    tax_rate 0.060     numeric       ok
-                   spend_90d 0.046     numeric       ok
-                   spend_30d 0.033     numeric       ok
-         purchase_count_180d 0.030     numeric       ok
-       recent_activity_ratio 0.018     numeric       ok
-          purchase_count_90d 0.013     numeric       ok
-      purchase_dayofweek_sin 0.012     numeric       ok
+behaviour features (decide the alarm), test.csv:
+                     feature   psi    type   status
+               recency_ratio 0.401 numeric    large
+           Total Desc_ Linha 0.361 numeric    large
+              gap_regularity 0.319 numeric    large
+                  cost_ratio 0.258 numeric    large
+                  spend_365d 0.212 numeric moderate
+          purchase_frequency 0.159 numeric moderate
+         purchase_count_365d 0.149 numeric moderate
+days_since_previous_purchase 0.135 numeric moderate
+              avg_item_value 0.132 numeric moderate
+      avg_recent_order_value 0.105 numeric moderate
+                  spend_180d 0.100 numeric moderate
+                    tax_rate 0.060 numeric       ok
+                   spend_90d 0.046 numeric       ok
+                   spend_30d 0.033 numeric       ok
+         purchase_count_180d 0.030 numeric       ok
+       recent_activity_ratio 0.018 numeric       ok
+          purchase_count_90d 0.013 numeric       ok
 
-PSI by quarter of the test period (rows, features >= 0.1 moderate, >= 0.25 large, largest PSI, mean PSI, predicted returners):
-  2025Q2:   56 rows  moderate  9  large 16  max 7.34 (purchase_month_cos)  mean 0.593  predicted returners 71.4%
-  2025Q3:  217 rows  moderate 10  large  9  max 5.50 (purchase_month_cos)  mean 0.408  predicted returners 74.2%
-  2025Q4:  192 rows  moderate  5  large 15  max 4.20 (purchase_month_cos)  mean 0.409  predicted returners 64.6%
-  2026Q1:  175 rows  moderate  8  large 12  max 5.37 (purchase_month_cos)  mean 0.471  predicted returners 67.4%
-  2026Q2:  129 rows  moderate  5  large 19  max 6.42 (purchase_month_cos)  mean 0.721  predicted returners 82.9%
-  2026Q3:  203 rows  moderate  7  large 12  max 5.52 (purchase_month_cos)  mean 0.429  predicted returners 72.4%
-  2026Q4:   14 rows  moderate  0  large 27  max 8.70 (purchase_month_cos)  mean 3.012  predicted returners 92.9%
+history / calendar / profile features (expected to grow over time, not used for the alarm), test.csv:
+                  feature   psi        type   status
+        prior_total_spend 0.562     numeric    large
+     prior_purchase_count 0.502     numeric    large
+ prior_max_purchase_value 0.402     numeric    large
+      customer_since_year 0.381     numeric    large
+prior_mean_purchase_value 0.355     numeric    large
+       prior_std_gap_days 0.288     numeric    large
+       purchase_month_cos 0.273     numeric    large
+      prior_mean_gap_days 0.223     numeric moderate
+        commercial_region 0.187 categorical moderate
+   purchase_dayofweek_sin 0.012     numeric       ok
+
+PSI by quarter of the test period (rows, features >= 0.1 moderate, >= 0.25 large among the behaviour features, largest PSI, mean PSI, predicted returners):
+  2025Q2:   56 rows  moderate  7  large  9  max 0.78 (spend_180d)  mean 0.323  predicted returners 71.4%
+  2025Q3:  217 rows  moderate  8  large  2  max 0.43 (recency_ratio)  mean 0.161  predicted returners 74.2%
+  2025Q4:  192 rows  moderate  5  large  5  max 0.48 (recency_ratio)  mean 0.180  predicted returners 64.6%
+  2026Q1:  175 rows  moderate  7  large  4  max 0.65 (gap_regularity)  mean 0.216  predicted returners 67.4%
+  2026Q2:  129 rows  moderate  4  large 11  max 0.98 (Total Desc_ Linha)  mean 0.364  predicted returners 82.9%
+  2026Q3:  203 rows  moderate  7  large  3  max 0.43 (recency_ratio)  mean 0.155  predicted returners 72.4%
+  2026Q4:   14 rows  moderate  0  large 17  max 5.82 (cost_ratio)  mean 2.675  predicted returners 92.9%
 
 largest shifts in plain words (mean of the feature, training vs test):
   prior_total_spend              train median     6,754.31   test median    25,186.53   missing 0.0% -> 0.0%

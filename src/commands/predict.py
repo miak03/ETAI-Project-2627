@@ -10,7 +10,7 @@ Writes:
                                        spend_lower / spend_upper: the conformal interval (config conformal.level, 80%) of that spend
 """
 from src.data import load_data
-from src.drift import drift_lines
+from src.drift import alarm_list, drift_lines
 from src.predict import load_models, model_inputs, predict_purchases, spend_intervals
 from src.results import next_submission_path
 
@@ -85,7 +85,7 @@ def run(args, config: dict) -> None:
     print(f"Spend predictions:  {output['spend_predictions']}")
     if classifier.get("drift_reference"):
         print()
-        for line in drift_lines(classifier["drift_reference"], model_inputs(test, config)[1], float(pred[target].mean())):
+        for line in drift_lines(classifier["drift_reference"], model_inputs(test, config)[1], float(pred[target].mean()), alarm_features=alarm_list(config)):
             print(line)
     else:
         print("\n(Drift check skipped: the saved classifier has no drift reference; retrain it with python main.py train --task classification.)")

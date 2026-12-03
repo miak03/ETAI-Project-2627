@@ -54,7 +54,7 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
 | `src/conformal.py`, `src/revenue_range.py` | Conformal intervals for the spend (plain / recency-weighted) and the simulated revenue range; stored in the saved regressor (`conformal`, `revenue_simulation`). |
-| `src/drift.py` | Drift alarm: PSI of every feature the model uses, training deciles stored in the saved classifier. |
+| `src/drift.py` | Drift alarm: PSI of every feature the model uses (training deciles stored in the saved classifier); the "retrain?" verdict uses only the behaviour features in `drift.alarm_features`. |
 | `src/incentive.py` | Value at risk and the three incentive segments of the dashboard. |
 | `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction (`predict --walk-forward`, **pending TA approval, off by default**). |
 | `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
@@ -228,8 +228,8 @@ of 10,000 simulated 90-day periods (calibrated return probabilities, past errors
 
 ## Drift alarm
 
-At train time the classifier stores, for every feature it uses, the decile bin edges and the share of rows per bin of the training data. `python main.py predict` prints the **Population Stability Index** (PSI) of every feature between the training data and the new data (>= 0.1 moderate, >= 0.25 large, with the advice to retrain)
-and compares the share of predicted returners with the training return rate; the dashboard has the same check in an expander. `reports/DRIFT.md` has the result for test.csv.
+At train time the classifier stores, for every feature it uses, the decile bin edges and the share of rows per bin of the training data. `python main.py predict` prints the **Population Stability Index** (PSI) of every feature between the training data and the new data (>= 0.1 moderate, >= 0.25 large) and decides "retrain?" only on the **behaviour features** (`drift.alarm_features`: rates, ratios, recency, rolling windows, the purchase itself); the cumulative history and calendar features are shown separately as expected to grow over time.
+It also compares the share of predicted returners with the training return rate; the dashboard has the same check in an expander. `reports/DRIFT.md` has the result for test.csv.
 
 ## Who should get an incentive? (dashboard)
 

@@ -440,6 +440,44 @@ regression:
 # Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
 # (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
 # folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
+# Drift alarm (src/drift.py; predict and the dashboard): PSI is shown for every feature the classifier uses, but "retrain?" is decided only on these
+# BEHAVIOUR features. Reason: the cumulative history features (prior_*, customer_since_year, customer_tenure_days) and the calendar features grow or
+# change by construction as customers get older and seasons change, so their PSI is large even when behaviour is unchanged (reports/DRIFT.md).
+drift:
+  alarm_features:
+    - "days_since_previous_purchase"
+    - "purchase_frequency"
+    - "recency_ratio"
+    - "gap_regularity"
+    - "recent_activity_ratio"
+    - "spend_momentum"
+    - "avg_recent_order_value"
+    - "avg_item_value"
+    - "discount_rate"
+    - "tax_rate"
+    - "shipping_rate"
+    - "cost_ratio"
+    - "spend_30d"
+    - "spend_90d"
+    - "spend_180d"
+    - "spend_365d"
+    - "purchase_count_30d"
+    - "purchase_count_90d"
+    - "purchase_count_180d"
+    - "purchase_count_365d"
+    - "Total Bruto"
+    - "Total Imp_"
+    - "Total Portes"
+    - "Total Desc_ Global"
+    - "Total Desc_ Linha"
+    - "Custo"
+    - "N_ Detalhes"
+    - "invoice_count_current_purchase"
+    - "payment_type"
+    - "transport_method"
+    - "warehouse"
+    - "salesperson"
+
 # Revenue range: `simulations` simulated 90-day periods (customers return with the calibrated probability, spend = prediction + one past error, one shared
 # market factor); simulation_errors "matched" draws the error among customers with a similar predicted spend (the errors depend on the level, so "pooled"
 # draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).

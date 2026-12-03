@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.config import load_config
 from src.data import load_data
-from src.drift import drift_lines, drift_table
+from src.drift import alarm_list, drift_lines, drift_table
 from src.predict import load_models, model_inputs, predict_purchases
 
 
@@ -29,17 +29,21 @@ def main():
     target = config["data"]["target"]
     print(f"classifier {classifier['model']}; reference from {reference['rows']} training rows; training return rate {reference['base_rate']:.3f}; "
           f"predicted share on the training part {reference['predicted_share']:.3f}")
-    print("\n".join(drift_lines(reference, X, float(pred[target].mean()), top=40)))
-    table = drift_table(reference, X)
-    print("\nall features, test.csv:")
-    print(table.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    alarm = alarm_list(config)
+    print("\n".join(drift_lines(reference, X, float(pred[target].mean()), top=40, alarm_features=alarm)))
+    table = drift_table(reference, X, alarm)
+    print("\nbehaviour features (decide the alarm), test.csv:")
+    print(table[table.alarm].drop(columns='alarm').to_string(index=False, float_format=lambda v: f"{v:.3f}"))
+    print("\nhistory / calendar / profile features (expected to grow over time, not used for the alarm), test.csv:")
+    print(table[~table.alarm].drop(columns='alarm').to_string(index=False, float_format=lambda v: f"{v:.3f}"))
 
     dates = pd.to_datetime(rows[config["data"]["date_column"]]).reset_index(drop=True)
     quarter = dates.dt.to_period("Q").astype(str)
-    print("\nPSI by quarter of the test period (rows, features >= 0.1 moderate, >= 0.25 large, largest PSI, mean PSI, predicted returners):")
+    print("\nPSI by quarter of the test period (rows, features >= 0.1 moderate, >= 0.25 large among the behaviour features, largest PSI, mean PSI, predicted returners):")
     for q in sorted(quarter.unique()):
         m = (quarter == q).to_numpy()
-        t = drift_table(reference, X[m])
+        t = drift_table(reference, X[m], alarm)
+        t = t[t.alarm]
         print(f"  {q}: {int(m.sum()):4d} rows  moderate {int((t.status == 'moderate').sum()):2d}  large {int((t.status == 'large').sum()):2d}  max {t.psi.max():.2f} ({t.feature.iloc[0]})  mean {t.psi.mean():.3f}  "
               f"predicted returners {pred[target][m].mean():.1%}")
     print("\nlargest shifts in plain words (mean of the feature, training vs test):")

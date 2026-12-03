@@ -5,7 +5,10 @@ share of missing values is its own bin) or the share per level (categorical colu
 
     PSI = sum over bins of (new share - training share) * ln(new share / training share)
 
-PSI < 0.1: stable; 0.1 to 0.25: moderate shift; >= 0.25: large shift, the model should be retrained (a common rule of thumb, from credit scoring).
+PSI < 0.1: stable; 0.1 to 0.25: moderate shift; >= 0.25: large shift (a common rule of thumb, from credit scoring).
+
+The retrain verdict uses only the BEHAVIOUR features (config `drift.alarm_features`): the cumulative history features and the calendar features drift by
+construction (customers get older, seasons differ), so they are shown but marked "not used for the alarm".
 """
 import numpy as np
 import pandas as pd
@@ -60,29 +63,42 @@ def status(value: float) -> str:
     return "large" if value >= LARGE else "moderate" if value >= MODERATE else "ok"
 
 
-def drift_table(reference: dict, X_new: pd.DataFrame) -> pd.DataFrame:
-    """PSI and status of every feature of the stored reference, largest first."""
+def alarm_list(config: dict | None) -> list | None:
+    """The behaviour features of the config (`drift.alarm_features`); None = every feature counts."""
+    return None if not config else (config.get("drift") or {}).get("alarm_features")
+
+
+def drift_table(reference: dict, X_new: pd.DataFrame, alarm_features: list | None = None) -> pd.DataFrame:
+    """PSI and status of every feature of the stored reference, largest first; `alarm` = the feature counts for the retrain verdict."""
     rows = [{"feature": f, "psi": psi(ref, X_new[f]), "type": ref["type"]} for f, ref in reference["features"].items() if f in X_new.columns]
     table = pd.DataFrame(rows, columns=["feature", "psi", "type"]).sort_values("psi", ascending=False).reset_index(drop=True)
     table["status"] = table["psi"].map(status)
+    table["alarm"] = True if alarm_features is None else table["feature"].isin(alarm_features)
     return table
 
 
-def drift_lines(reference: dict, X_new: pd.DataFrame, predicted_share: float | None = None, top: int = 8) -> list:
-    """The short text alarm of `predict`: features at PSI >= 0.1, the verdict, and the predicted-returner share against the training return rate."""
-    table = drift_table(reference, X_new)
-    flagged = table[table.status != "ok"]
-    large = int((table.status == "large").sum())
-    lines = [f"Drift check (PSI of the {len(table)} features the model uses, training vs these {len(X_new)} rows): "
-             f"{large} large (>= {LARGE}), {len(flagged) - large} moderate (>= {MODERATE}), {len(table) - len(flagged)} stable"]
+def drift_lines(reference: dict, X_new: pd.DataFrame, predicted_share: float | None = None, top: int = 8, alarm_features: list | None = None) -> list:
+    """The short text alarm of `predict`: the verdict from the behaviour features (PSI >= 0.1 listed), a line on the history/calendar features, and the
+    predicted-returner share against the training return rate."""
+    table = drift_table(reference, X_new, alarm_features)
+    behaviour, other = table[table.alarm], table[~table.alarm]
+    flagged = behaviour[behaviour.status != "ok"]
+    large = int((behaviour.status == "large").sum())
+    lines = [f"Drift check (PSI, training vs these {len(X_new)} rows). Behaviour features ({len(behaviour)} of the {len(table)} the model uses): "
+             f"{large} large (>= {LARGE}), {len(flagged) - large} moderate (>= {MODERATE}), {len(behaviour) - len(flagged)} stable"]
     if len(flagged):
         lines += [f"  {row.feature:30s} PSI {row.psi:6.3f}  {row.status}" for row in flagged.head(top).itertuples()]
         if len(flagged) > top:
             lines.append(f"  ... and {len(flagged) - top} more")
+    if len(other):
+        lines.append(f"  (history / calendar features, not used for the alarm: {int((other.status == 'large').sum())} large, "
+                     f"{int((other.status == 'moderate').sum())} moderate of {len(other)}; they grow by construction as customers get older)")
     if large:
-        lines.append("  -> large drift: the model should be retrained on recent data (python main.py --retrain).")
+        lines.append("  -> large behaviour drift: the model should be retrained on recent data (python main.py --retrain).")
     elif len(flagged):
-        lines.append("  -> moderate drift: keep an eye on it; retrain if it grows.")
+        lines.append("  -> moderate behaviour drift: keep an eye on it; retrain if it grows.")
+    else:
+        lines.append("  -> no behaviour drift: no retraining needed because of the inputs.")
     if predicted_share is not None and reference.get("base_rate") is not None:
         extra = "" if reference.get("predicted_share") is None else f"; the model predicted {reference['predicted_share']:.1%} returners on the training part"
         lines.append(f"Predicted returners {predicted_share:.1%} of these rows vs the training return rate {reference['base_rate']:.1%}{extra}")
