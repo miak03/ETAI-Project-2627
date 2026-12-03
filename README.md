@@ -53,9 +53,12 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/history.py` | Purchase history of a customer (summary, purchase list, first-purchase context), shared by `client` and the dashboard. |
 | `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
+| `src/conformal.py`, `src/revenue_range.py` | Conformal intervals for the spend (plain / recency-weighted) and the simulated revenue range; stored in the saved regressor (`conformal`, `revenue_simulation`). |
+| `src/drift.py` | Drift alarm: PSI of every feature the model uses, training deciles stored in the saved classifier. |
+| `src/incentive.py` | Value at risk and the three incentive segments of the dashboard. |
 | `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction (`predict --walk-forward`, **pending TA approval, off by default**). |
 | `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
-| `reports/` | Tracked write-ups: `WALK_FORWARD.md`, `ENSEMBLE_CHECK.md`, `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
+| `reports/` | Tracked write-ups: `FIXES_ROUND.md`, `CONFORMAL.md`, `DRIFT.md`, `WALK_FORWARD.md`, `ENSEMBLE_CHECK.md`, `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
 | `src/data.py` | Loading, joining `clientes.csv`, and building the model inputs (same code for training and new purchases). |
 | `src/preprocessing.py` | Cleaning rules (`clean_data`) and the learned preprocessing inside the pipeline (impute, winsorize, scale, rare levels, target encoding). |
@@ -216,6 +219,17 @@ Training is customer-weighted (`training.customer_weighting: true`): each traini
 ## Calendar features (cyclical encoding)
 
 The purchase month and the day of the week are circular: December is next to January and Sunday next to Monday, but as the numbers 12 and 1 (or 6 and 0) they look far apart to a model, and for linear models a single number can only express a straight-line effect over the year. With `data.cyclical_dates: true` (default) each is replaced by a pair `purchase_month_sin`, `purchase_month_cos` (angle = 2π · (month − 1) / 12) and `purchase_dayofweek_sin`, `purchase_dayofweek_cos` (2π · weekday / 7), so the two points on the circle are neighbours and a smooth seasonal pattern can be learned with two features. Set it to `false` to get the plain numbers back. The explanations add the SHAP values of a pair and show it as one feature (`purchase_month`, with the month rebuilt from the pair), so the plots and the client output stay readable; the sum is exact because SHAP values are additive.
+
+## How sure are we? Spend intervals and a revenue range
+
+The saved regressor carries **conformal intervals** for the spend of a returning customer (`conformal` block of `config.yaml`: 80% level, recency-weighted with a 120-day half-life; `reports/CONFORMAL.md`). The 80% interval is printed by `python main.py client` for a predicted returner, shown in the dashboard customer view
+and written as `spend_lower` / `spend_upper` to `results/spend_predictions.csv` (never to the Kaggle file). An 80% interval means: in about 80 of 100 customers like this one, the real spend is inside. The dashboard and `python main.py evaluate` also show **"Expected revenue next 90 days: X (80% range Y - Z)"**, the median and central range
+of 10,000 simulated 90-day periods (calibrated return probabilities, past errors, one shared market factor). These blocks are stored when the regressor is trained, so train the regressor (`python main.py train --task regression`, or `python main.py --retrain`) to get them.
+
+## Drift alarm
+
+At train time the classifier stores, for every feature it uses, the decile bin edges and the share of rows per bin of the training data. `python main.py predict` prints the **Population Stability Index** (PSI) of every feature between the training data and the new data (>= 0.1 moderate, >= 0.25 large, with the advice to retrain)
+and compares the share of predicted returners with the training return rate; the dashboard has the same check in an expander. `reports/DRIFT.md` has the result for test.csv.
 
 ## Who should get an incentive? (dashboard)
 

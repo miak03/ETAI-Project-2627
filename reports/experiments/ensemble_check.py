@@ -60,7 +60,7 @@ def run(variant: str, config_path=None) -> None:
     print(f"\n[{variant}] done in {total / 60:.1f} min; chosen {bundle['model']}")
 
 
-def analyse() -> None:
+def analyse(single_tag: str = "single", ensemble_tag: str = "ensemble") -> None:
     from src.metrics import corrected_paired_test, customer_report, validation_train_ratio
     from src.experiment import setup_classification
     from src.history import settings  # noqa: F401  (import check only)
@@ -68,8 +68,8 @@ def analyse() -> None:
     from src.data import load_data
     from src.results import load_model
 
-    single = pickle.load(open(WORK / "ensemble_check_single.pkl", "rb"))
-    ens = pickle.load(open(WORK / "ensemble_check_ensemble.pkl", "rb"))
+    single = pickle.load(open(WORK / f"ensemble_check_{single_tag}.pkl", "rb"))
+    ens = pickle.load(open(WORK / f"ensemble_check_{ensemble_tag}.pkl", "rb"))
     config = load_config(single["config_path"])
     ctx = setup_classification(config)
     y_hold = ctx["y_holdout"].to_numpy()
@@ -138,7 +138,7 @@ def analyse() -> None:
         cfg = load_config(run["config_path"])
         bundle = load_model(cfg["output"]["classifier_path"])
         p = predict_purchases(test, cfg, bundle, None)
-        p.to_csv(WORK / f"ensemble_check_{label}_test_predictions.csv", index=False)
+        p.to_csv(WORK / f"ensemble_check_{single_tag if label == 'single' else ensemble_tag}_test_predictions.csv", index=False)
         preds[label] = p
     target = config["data"]["target"]
     a, b = preds["single"][target].to_numpy(), preds["ensemble"][target].to_numpy()
