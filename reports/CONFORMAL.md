@@ -79,3 +79,9 @@ The dashboard and the evaluate report show it as "Expected revenue next 90 days:
 - Intervals: **weighted, half-life 120 days** (chosen on the CV folds; on the hold-out it is closer to 80%, 83.0% vs 87.9%, and narrower).
 - Revenue: **matched draws with the noise-corrected market factor** (the pooled draws of the simple recipe overstate the total by 40%; without the market factor the range is too narrow to be true).
 - Both can be changed in `config.yaml` (`conformal`); `plain` and `pooled` are kept for comparison.
+
+## Check with the retrained models
+
+A retrain with the current config (temporary folder; classifier: logistic regression; regressor: ridge) stores the same blocks in the bundles (half-life 120 days; quantile 1.37 at 80% weighted, 1.48 plain; market spread 0.33). `python main.py evaluate` on its hold-out gives
+**"Expected revenue next 90 days (hold-out customers): 1,336,030 EUR (80% range 869,644 - 2,045,299 EUR)"** against a real total of 1,530,621 EUR (inside the range), and the real total is inside the 80% range in all four chronological quarters (the evaluate report has the table).
+Without the market factor the range would be 1,330,036 - 1,490,803 EUR (11% of the median wide).

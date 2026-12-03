@@ -48,3 +48,17 @@ The date cannot be rebuilt exactly: the columns that would allow it (`days_since
 
 A recording config was run through the main code paths (`reports/experiments/config_usage.py`): every key is read by some command. The only one that is unused in the default setup is `test_set.random_state`, read only when `cv.temporal` is false (shuffled stratified folds, useful for comparing against the temporal folds);
 kept and commented. No key was removed.
+
+## What a retrain with all the fixes gives (temporary run in `reports/_work/final/`, deployed models untouched)
+
+| | Deployed before the round (saved models) | After A1 + A2 + A3 (retrained in a temporary folder) |
+|---|---|---|
+| Classifier chosen by `auto` | random forest | logistic regression (CV F1 0.7516 ± 0.0195 vs 0.7528 ± 0.0209) |
+| Threshold (out-of-fold) | 0.5533 | 0.3576 |
+| Hold-out F1 / ROC-AUC | 0.7912 / 0.8011 | 0.7834 / 0.7957 |
+| Regressor chosen by `auto` | linear regression | ridge (CV RMSE 2,061 ± 229 vs 2,127 ± 247) |
+| Hold-out RMSE / MAE / R² | 2,320 / 1,224 / 0.499 | 2,327 / 1,241 / 0.496 |
+
+So the net effect on the hold-out is a classifier F1 about 0.008 lower (inside the noise of a 1,298-row hold-out, and CV F1 is the same) with a simpler model, and an unchanged regressor (the ridge, which the unified preprocessing lets win, matches the old linear regression on the hold-out and beats it in CV).
+The retrained bundles also carry the new blocks: conformal quantiles and revenue-simulation inputs (regressor), drift reference and calibrator (classifier). **Retrain once with `python main.py --retrain`, then run `python main.py evaluate`, `explain` and `calibration` to refresh the reports**; until then the saved models predate the changed inputs
+(the dashboard, the client and `predict` need the retrained models, and the tests that use the saved models skip themselves).
