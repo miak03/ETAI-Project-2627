@@ -25,13 +25,15 @@ from make_config import make
 from src.config import load_config
 
 WORK = ROOT / "reports" / "_work"
-VARIANTS = {"single": [], "ensemble": ["model=ensemble", "ensemble.pool_holdout_threshold=false"]}
+VARIANTS = {"single": [], "ensemble": ["model=ensemble", "ensemble.pool_holdout_threshold=false"],
+            # the same comparison with 10 shorter date-gap folds (review round, A4)
+            "single10": ["cv.n_splits=10"], "ensemble10": ["model=ensemble", "ensemble.pool_holdout_threshold=false", "cv.n_splits=10"]}
 
 
-def run(variant: str) -> None:
+def run(variant: str, config_path=None) -> None:
     import src.commands.train as T
     from src.results import load_model
-    config_path = make(f"ensemble_{variant}", VARIANTS[variant])
+    config_path = config_path or make(f"ensemble_{variant}", VARIANTS[variant])
     config = load_config(str(config_path))
     records = {}
     original_candidate, original_ensemble = T.assess_classifier, T.assess_ensemble
@@ -156,4 +158,4 @@ if __name__ == "__main__":
     if mode == "run":
         run(sys.argv[2])
     else:
-        analyse()
+        analyse(*sys.argv[2:])

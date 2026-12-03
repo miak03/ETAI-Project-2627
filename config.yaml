@@ -89,6 +89,8 @@ data:
 
 test_set:
   size: 0.2
+  # Read only when cv.temporal is false: then the folds are shuffled and stratified (src/splits.py), a comparison setup for experiments
+  # (the Kaggle test set is later in time, so the temporal folds are the real ones). Kept for that comparison; unused in temporal mode.
   random_state: 42
 
 preprocessing:
