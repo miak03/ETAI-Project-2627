@@ -1,0 +1,26 @@
+Background dataset has 200 samples but max_samples=100. Subsampling to 100 samples for SHAP value computation. To use all samples, set max_samples=200 when initializing the masker.
+  err = np.abs(mean_base + mean_values.sum(1).to_numpy() - ens_prob)
+  err = np.abs(mean_base + mean_values.sum(1).to_numpy() - ens_prob)
+20 hold-out rows (evenly spaced), background 200 training rows, members: ['logistic_regression', 'random_forest', 'hist_gradient_boosting', 'xgboost']
+
+--- all members, probability scale ---
+                member                                                                                                        method  features  seconds (20 rows)  max additivity error  mean base (prob)
+   logistic_regression PermutationExplainer on predict_proba (probability scale; additive by construction, Shapley values estimated)        25             0.3169             8.073e-11             0.653
+         random_forest                             TreeExplainer(interventional); a random forest's output is the probability itself        27              1.143             7.859e-06             0.639
+hist_gradient_boosting PermutationExplainer on predict_proba (probability scale; additive by construction, Shapley values estimated)        27              2.011              0.000583            0.4551
+               xgboost                 TreeExplainer(interventional, model_output='probability'): exact tree SHAP on the probability        27              0.024             6.824e-08             0.459 
+
+--- logistic regression via 'rescaled' ---
+             member                                                                                                             method  features  seconds (20 rows)  max additivity error  mean base (prob)
+logistic_regression log-odds LinearExplainer, each value rescaled by (p - p0) / (z - z0) (additive by construction, not exact Shapley)        25          0.0003579              2.22e-16             0.653 
+
+ENSEMBLE (logistic regression explained by 'permutation'): 28 original columns carry attributions; max |mean base + sum(mean SHAP) - ensemble probability| = 1.44e-04 (mean 1.35e-05) over 20 rows
+   top averaged features (mean |SHAP|, probability points): {'purchase_count_365d': 0.0685, 'spend_365d': 0.0295, 'prior_total_spend': 0.0238, 'customer_since_year': 0.0234, 'Total Desc_ Linha': 0.0232, 'purchase_frequency': 0.019, 'purchase_month_cos': 0.0152, 'purchase_count_90d': 0.0112}
+ENSEMBLE (logistic regression explained by 'rescaled'): 28 original columns carry attributions; max |mean base + sum(mean SHAP) - ensemble probability| = 1.44e-04 (mean 1.35e-05) over 20 rows
+   top averaged features (mean |SHAP|, probability points): {'purchase_count_365d': 0.1263, 'Total Desc_ Linha': 0.1063, 'spend_90d': 0.0671, 'customer_since_year': 0.0529, 'spend_365d': 0.0507, 'prior_total_spend': 0.0443, 'avg_recent_order_value': 0.0428, 'prior_max_purchase_value': 0.0422}
+
+SHAP time for the four members on 20 rows: 3.5 s (logistic regression via permutation); the explain command explains 986 test rows (and the hold-out refit: 1,300 more), so about 2.9 min for the test rows alone
+   logistic_regression      0.32 s / 20 rows -> 16 s for 986 rows
+   random_forest            1.14 s / 20 rows -> 56 s for 986 rows
+   hist_gradient_boosting   2.01 s / 20 rows -> 99 s for 986 rows
+   xgboost                  0.02 s / 20 rows -> 1 s for 986 rows
