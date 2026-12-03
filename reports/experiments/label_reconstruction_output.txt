@@ -1,0 +1,58 @@
+train.csv: 6534 rows, dates 2015-07-11 to 2025-02-15; 10 exact duplicate rows (apart from the ID)
+
+=== raw rows: 6534 rows; 6283 with a 90-day window that ends before 2025-02-15 ===
+
+later date (strictly after the purchase day), <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+later timestamp (a purchase later the same day counts), <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+later date or the same day, <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+=== duplicates dropped: 6524 rows; 6283 with a 90-day window that ends before 2025-02-15 ===
+
+later date (strictly after the purchase day), <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+later timestamp (a purchase later the same day counts), <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+later date or the same day, <= 90 days
+  agreement 99.75% (6267 of 6283)
+rebuilt     0     1
+real               
+0        2772     0
+1          16  3495
+
+=== spend_next_90d: which amount column, summed over the later purchases within 90 days, reproduces it? (returners with a known spend, complete windows) ===
+3369 rows; spend_next_90d missing for 142 returners with a complete window
+  Total a Pagar  exact (|diff| < 0.005): 97.45%   within 1 EUR: 97.45%   median |diff| 0.00   mean ratio rebuilt/real 0.991
+  Total Liquido  exact (|diff| < 0.005): 2.02%   within 1 EUR: 2.43%   median |diff| 174.91   mean ratio rebuilt/real 0.814
+  Total Bruto    exact (|diff| < 0.005): 0.06%   within 1 EUR: 0.86%   median |diff| 107.92   mean ratio rebuilt/real 0.984
+
+=== completeness of the purchase history in the files (train + test together) ===
+  test: 934 rows with a known days_since_previous_purchase; a previous purchase exists in the files for 100.0%; gap equals days_since_previous_purchase (rounded) for 89.7% of them (within 1 day 89.7%); among rows WITH a previous purchase in the files: 89.7%
+  train: 5673 rows with a known days_since_previous_purchase; a previous purchase exists in the files for 99.9%; gap equals days_since_previous_purchase (rounded) for 98.8% of them (within 1 day 98.8%); among rows WITH a previous purchase in the files: 98.8%
+  test rows: purchases before the row visible in the files vs prior_purchase_count: equal for 29.3%; visible >= recorded for 29.3%; the median recorded count is 28, visible 26
