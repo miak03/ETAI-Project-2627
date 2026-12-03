@@ -238,18 +238,19 @@ ensemble:
   # Threshold from the out-of-fold and hold-out probabilities pooled (notebooks/metrics_and_threshold.ipynb); false = out-of-fold only.
   pool_holdout_threshold: true
 
+# Class weighting: none for every candidate (no class_weight). It used to be "balanced" for logistic regression, random forest and LightGBM only. Measured with the
+# full automatic selection (tuned candidates, date-gap folds): none -> logistic regression, CV F1 0.7516; balanced for all -> logistic regression, CV F1 0.7472
+# (paired p = 0.29): none is not worse, and simpler (reports/FIXES_ROUND.md). Customer weighting (training.customer_weighting) is separate and stays on.
 models:
   - name: "logistic_regression"
     class: "LogisticRegression"
     params:
       max_iter: 5000
-      class_weight: "balanced"
       random_state: 42
   - name: "random_forest"
     class: "RandomForestClassifier"
     params:
       n_estimators: 300
-      class_weight: "balanced"
       random_state: 42
       n_jobs: -1
   - name: "hist_gradient_boosting"
@@ -265,7 +266,6 @@ models:
   - name: "lightgbm"
     class: "LGBMClassifier"
     params:
-      class_weight: "balanced"
       random_state: 42
       n_jobs: -1
       verbosity: -1
