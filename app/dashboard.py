@@ -23,7 +23,6 @@ from src.predict import calibrated_probability, load_models, model_inputs, predi
 from src.conformal import conformal_interval
 from src.drift import alarm_list, drift_table, status as drift_status
 from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
-from src.revenue_range import revenue_range, simulate_for_bundle
 
 
 st.set_page_config(
@@ -38,12 +37,6 @@ st.write(
     "Analyze purchase-level return probabilities and predicted "
     "spending, alongside aggregated customer statistics."
 )
-
-
-@st.cache_data(show_spinner="Simulating the revenue range ...")
-def cached_revenue_range(prob, pred, _regressor, conformal_settings, level):
-    """Median and central range of the simulated total revenue (src/revenue_range.py); cached because every widget click reruns the page."""
-    return revenue_range(simulate_for_bundle(_regressor, prob, pred, conformal_settings), level)
 
 
 @st.cache_resource(show_spinner="Preparing the explanations ...")
@@ -692,23 +685,6 @@ else:
         "Expected spend across customers",
         f"€{customer_expected_spend:,.2f}",
     )
-
-    if regressor.get("revenue_simulation"):
-        _conf = config.get("conformal", {})
-        _level = _conf.get("revenue_level", _conf.get("level", 0.8))
-        _range = cached_revenue_range(
-            customer_results["calibrated_probability"].to_numpy(), customer_results["spend_model_output"].to_numpy(), regressor, _conf, _level,
-        )
-        st.metric(
-            f"Expected revenue next 90 days ({_level:.0%} range)",
-            f"€{_range['median']:,.0f}",
-            f"range €{_range['low']:,.0f} - €{_range['high']:,.0f}",
-            delta_color="off",
-            help="Median of 10,000 simulated 90-day periods: each customer returns with the calibrated probability, spends the model's prediction "
-                 "plus one past error, and one shared market factor moves everybody together (reports/CONFORMAL.md).",
-        )
-        st.caption("Expected revenue next 90 days = median and central range of a simulation over the customers above; the range includes the "
-                   "uncertainty of who returns, of how much they spend, and of the general spending level.")
 
     st.metric(
         "Value-weighted spend (customers)",

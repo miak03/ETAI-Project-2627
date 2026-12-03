@@ -154,9 +154,9 @@ def fmt(frame: pd.DataFrame, cols: dict, digits: int = 1) -> str:
 
 
 def revenue_range_section(r: dict, regressor: dict, config: dict) -> str:
-    """Expected revenue next 90 days with its simulated range (src/revenue_range.py), checked against the real total, in four chronological quarters."""
+    """Analysis section: the simulated range of the revenue of the next 90 days (src/revenue_range.py), checked against the real total, in four chronological quarters. Only here (not in the client or the dashboard)."""
     if not regressor.get("revenue_simulation"):
-        return "\n## 8. Expected revenue range\n\n(The saved regressor has no revenue-simulation block: retrain it with `python main.py train --task regression`.)\n"
+        return "\n## 8. Revenue range (simulation, analysis only)\n\n(The saved regressor has no revenue-simulation block: retrain it with `python main.py train --task regression`.)\n"
     settings = config.get("conformal", {})
     level = settings.get("revenue_level", settings.get("level", 0.8))
     k = r["known"]
@@ -172,7 +172,9 @@ def revenue_range_section(r: dict, regressor: dict, config: dict) -> str:
                      "range": f"{rq['low']:,.0f} - {rq['high']:,.0f}", "real inside the range": "yes" if rq["low"] <= real[m].sum() <= rq["high"] else "NO"})
     width = lambda x: (x["high"] - x["low"]) / x["median"]
     return f"""
-## 8. Expected revenue range (simulation)
+## 8. Revenue range (simulation, analysis only)
+
+This is an analysis, not a forecast shown to customers. The error draws ({settings.get('simulation_errors', 'matched')}) were chosen on the CV folds, and the hold-out below is the final check only (`reports/CONFORMAL.md`, `reports/experiments/cv_choices.py`).
 
 **Expected revenue next 90 days (hold-out customers): {total['median']:,.0f} EUR ({level:.0%} range {total['low']:,.0f} - {total['high']:,.0f} EUR); the real total was {real.sum():,.0f} EUR
 ({'inside' if total['low'] <= real.sum() <= total['high'] else 'OUTSIDE'} the range).**
