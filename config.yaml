@@ -18,6 +18,8 @@ data:
     - "spend_next_90d"
     - "purchase_date"
     - "random_noise"   # planted decoy (single-feature AUC ~0.505)
+    - "document_series"   # a time proxy: series 3 only until 2021, series 1 2017-2021, series 2 since 2021, and every Kaggle test row is series 2
+                          # (measured: CV F1 +0.0016, paired p = 0.52; hold-out F1 0.7912 -> 0.7882; reports/FIXES_ROUND.md)
   # Row-wise repairs: where column != numerator / denominator (|diff| > tolerance, denominator > 0),
   # recompute it from the row itself (applied to train and test; uses no other rows).
   recompute_columns:
