@@ -75,40 +75,39 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 
 ## Run the pipeline
 
-Requires Python 3.10+. Create a virtual environment and install the requirements once.
+**Python 3.14** (the saved models were trained with 3.14.6; the pinned packages need at least 3.12, and only 3.14 is tested). The versions in `requirements.txt` are exact (`==`), so the saved models load with the libraries they were trained with.
+Create a virtual environment and install the requirements once, from the repository root.
 
 **Windows (PowerShell or cmd)**
 ```bash
-python -m venv venv
+py -3.14 -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
 ```
+If `py` is not available use `python -m venv venv` (check `python --version` first). If PowerShell refuses to run the activation script, run `Set-ExecutionPolicy -Scope Process RemoteSigned` in that window and activate again.
 
 **Mac / Linux**
 ```bash
-python3 -m venv venv
+python3.14 -m venv venv          # or python3, if `python3 --version` says 3.14
 source venv/bin/activate
 pip install -r requirements.txt
 ```
+On a Mac, XGBoost and LightGBM also need the OpenMP library: `brew install libomp`.
 
-Then, from the repository root (on Mac use `python3` if `python` is not found; on Windows use `python`, and the
-same commands work in PowerShell and cmd). Quote JSON with `'...'` on Mac and `"...\"..."` on Windows.
+Then, with the environment active:
 
 **The whole pipeline, one command**
 
 ```bash
-python main.py            # train if needed, then the batch prediction
-python main.py --retrain  # force the training
+python main.py            # uses the saved models and writes the predictions
+python main.py --retrain  # retrains both tasks from scratch (~9 min), then predicts
 ```
 
-`python main.py` on its own runs everything: if the saved models (`models/classifier.joblib`,
-`models/regressor.joblib`) are missing, or were trained with a different config, it first trains both tasks
-(including the automatic model choice, ~9 min), then writes the Kaggle submission and the spend predictions.
-Otherwise it reuses the saved models and only predicts. It prints clearly whether it **trained** or **reused**
-the models. "A different config" means a different `data`, `test_set`, `preprocessing`, `feature_engineering`,
-`feature_selection`, `cv`, `threshold`, `training`, `model`, `models`, `selection`, `tuning` or `regression`
-section: a hash of these is stored in each saved model and compared on every run. Changing `output` paths,
-`evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
+**The trained models are included in the repository** (`models/classifier.joblib`, `models/regressor.joblib`: the ones behind the final Kaggle submission, `ATI_Group_17_Version15.csv`). So `python main.py` **reuses them and only predicts** (seconds); it prints `Models: REUSED`. It writes
+`results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv`. `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine.
+
+It also retrains on its own if a model file is missing or was trained with a different config: it compares a hash of the `data`, `test_set`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `threshold`, `training`, `calibration`, `model`, `models`, `ensemble`, `selection`, `tuning` and `regression`
+sections stored in each saved model. Changing `output` paths, `evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
 
 **Single steps** (all accept `--config <file>`)
 
@@ -134,8 +133,13 @@ python main.py experiment                       # reproduce the classification-c
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
 ```
 
-On Windows PowerShell the JSON example is `python main.py client --json '{\"customer_id\": 519184, \"Total Bruto\": 582.05}'`
-(or, in cmd, `--json "{\"customer_id\": 519184, \"Total Bruto\": 582.05}"`).
+Quoting the JSON differs by shell:
+
+```bash
+python main.py client --json '{"customer_id": 519184, "Total Bruto": 582.05}'          # Mac / Linux, PowerShell 7.3 or newer
+python main.py client --json '{\"customer_id\": 519184, \"Total Bruto\": 582.05}'      # Windows PowerShell 5.1
+python main.py client --json "{\"customer_id\": 519184, \"Total Bruto\": 582.05}"      # Windows cmd
+```
 
 Tests: `pytest -q` (or `python -m pytest tests`; the repository pytest configuration scopes discovery to `tests/`).
 

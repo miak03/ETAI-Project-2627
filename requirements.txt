@@ -1,12 +1,17 @@
-pandas>=2.0
-numpy>=1.24
-scikit-learn>=1.9
-PyYAML>=6.0
-optuna>=4.0
-xgboost>=2.0
-lightgbm>=4.0
-pytest>=8.0
-matplotlib>=3.8
-streamlit>=1.30
-shap>=0.46
-lime>=0.2
+# Exact versions: the deployed models (models/) were trained with them (Python 3.14.6; see the "versions" entry of each saved model).
+# Libraries that decide the model:
+numpy==2.5.4
+pandas==3.1.1
+scikit-learn==1.9.1
+scipy==1.18.1
+xgboost==3.4.1
+lightgbm==4.7.0
+optuna==5.0.0
+joblib==1.6.0
+PyYAML==6.0.3
+# The app, the explanations, the plots and the tests:
+streamlit==1.67.0
+shap==0.54.1
+lime==0.2.0.1
+matplotlib==3.11.2
+pytest==9.2.0
