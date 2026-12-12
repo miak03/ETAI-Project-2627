@@ -1,0 +1,9 @@
+old regression settings: most-frequent categories, no rare-level grouping, min_votes 2
+classification settings: {'encoder': 'target', 'scaler': 'robust', 'categorical_strategy': 'constant', 'min_level_count': 30} | feature_selection: {'enabled': True, 'min_votes': 1, 'random_state': 42}
+
+                                          CV RMSE (EUR)  hold-out RMSE       MAE       R2
+A2 before (regression-only settings)    2129.9 ±  241.2             2320.3    1224.0   0.4987
+A2 after (classification settings)    2233.8 ±  390.9             2331.5    1252.8   0.4939
+per-fold RMSE before [2348.4, 2305.5, 2076.2, 2175.8, 1743.8]
+per-fold RMSE after  [2448.8, 2737.2, 1919.3, 2287.8, 1775.8]
+paired RMSE difference (after - before): [100.4, 431.7, -156.8, 112.0, 32.0], mean +103.9, paired t p = 0.336, corrected p = 0.595 (positive = after is worse)

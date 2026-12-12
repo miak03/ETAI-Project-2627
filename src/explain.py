@@ -149,7 +149,7 @@ def output_scale(bundle: dict) -> str:
     return PROBABILITY if isinstance(model, (RandomForestClassifier, ExtraTreesClassifier)) else LOG_ODDS
 
 
-def model_output(model, Z: np.ndarray, scale: str, pipeline=None) -> np.ndarray:
+def model_output(model, Z: np.ndarray, scale: str) -> np.ndarray:
     """The model's native output on `scale`: what base value + sum of SHAP values adds up to."""
     if scale == PROBABILITY:
         positive = positive_class_index(model)
@@ -167,16 +167,7 @@ def model_output(model, Z: np.ndarray, scale: str, pipeline=None) -> np.ndarray:
         if hasattr(model, "booster_"):                                        # LightGBM
             return np.asarray(model.predict(Z, raw_score=True), dtype=float)
         return logit(np.clip(model.predict_proba(Z)[:, positive], 1e-9, 1 - 1e-9))
-    prediction = np.asarray(model.predict(Z), dtype=float)
-    if scale == LOG_SPEND and pipeline is not None and getattr(pipeline, "smear", False):
-        factor = getattr(pipeline, "smear_factor_", None)
-        if factor is None:
-            raise ValueError(
-                "A smearing regression pipeline is missing fitted smear_factor_; "
-                "refit or retrain the saved pipeline before explaining it."
-            )
-        prediction = np.log1p(np.expm1(prediction) * float(factor))
-    return prediction
+    return np.asarray(model.predict(Z), dtype=float)
 
 
 def to_probability(value, scale: str):
@@ -274,12 +265,6 @@ class ModelExplainer:
         self.scale = output_scale(bundle)
         background_Z = transform(self.pipeline, background)
         self.background_rows = len(background_Z)
-        if bundle["task"] == "regression" and getattr(self.pipeline, "smear", False):
-            if getattr(self.pipeline, "smear_factor_", None) is None:
-                raise ValueError(
-                    "A smearing regression pipeline is missing fitted smear_factor_; "
-                    "refit or retrain the saved pipeline before explaining it."
-                )
         if len(background_Z) == 0:
             raise ValueError(
                 "SHAP background data is empty. Provide at least one eligible training row."
@@ -290,23 +275,18 @@ class ModelExplainer:
                 f"from {len(background)} source rows."
             )
         masker = shap.maskers.Independent(background_Z, max_samples=len(background_Z))   # use the whole background
-        smeared_regression = (
-            bundle["task"] == "regression"
-            and getattr(self.pipeline, "smear", False)
-            and getattr(self.pipeline, "smear_factor_", None) is not None
-        )
         reversed_binary = (
             bundle["task"] == "classification"
             and positive_class_index(self.model) != 1
         )
-        if not smeared_regression and not reversed_binary and (
+        if not reversed_binary and (
             isinstance(self.model, _SHAP_NATIVE)
             or hasattr(self.model, "get_booster")
             or hasattr(self.model, "booster_")
         ):
             self.explainer = shap.Explainer(self.model, masker)
         else:     # e.g. scikit-learn's histogram boosting: explain the native output as a black box
-            fn = lambda Z: model_output(self.model, Z, self.scale, self.pipeline)
+            fn = lambda Z: model_output(self.model, Z, self.scale)
             self.explainer = shap.Explainer(fn, masker)
 
     def explain(self, X: pd.DataFrame, check_additivity: bool = True) -> Explained:
@@ -354,7 +334,7 @@ class ModelExplainer:
             for name, source in zip(self.names, self.source_names)
         }).reset_index(drop=True)
         names, merged_values, merged_Z, raw = merge_cyclical(self.names, values, Z, raw)
-        output = model_output(self.model, Z, self.scale, self.pipeline)
+        output = model_output(self.model, Z, self.scale)
         reconstruction = reconstruction_diagnostics(base, merged_values, output, self.scale)
         if not reconstruction["passed"]:
             import warnings

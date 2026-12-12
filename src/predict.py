@@ -26,6 +26,18 @@ def model_inputs(raw: pd.DataFrame, config: dict) -> tuple:
     return rows, build_X(rows, config, drop, keep_customer=True)
 
 
+def spend_output(raw: pd.DataFrame, config: dict, regressor: dict) -> np.ndarray:
+    """The regressor's raw model output (log1p spend when it has a log target) for EVERY row: the base of the EUR prediction and its interval."""
+    _, X = model_inputs(raw, config)
+    return np.asarray(regressor["pipeline"].predict(X), dtype=float)
+
+
+def spend_intervals(raw: pd.DataFrame, config: dict, regressor: dict, level: float | None = None) -> tuple:
+    """(lower, upper) EUR conformal interval of the spend if the customer returns, for every row; (None, None) when the regressor has no conformal block."""
+    from src.conformal import conformal_interval
+    return conformal_interval(regressor, spend_output(raw, config, regressor), level)
+
+
 def spend_if_returning(raw: pd.DataFrame, config: dict, regressor: dict) -> np.ndarray:
     """The regressor's spend prediction (EUR) for EVERY row, as if the customer returned.
 

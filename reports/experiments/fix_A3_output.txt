@@ -1,0 +1,48 @@
+
+=== class weights: mixed -> auto chooses random_forest ===
+                 model  cv_mean  cv_std  cv_roc_auc  cv_roc_auc_std  cv_f1  cv_f1_std  within_cutoff  complexity  chosen
+hist_gradient_boosting   0.7561  0.0178      0.7877          0.0178 0.7561     0.0178           True           2   False
+              lightgbm   0.7538  0.0144      0.7838          0.0174 0.7538     0.0144           True           4   False
+         random_forest   0.7532  0.0199      0.7859          0.0186 0.7532     0.0199           True           1    True
+               xgboost   0.7528  0.0156      0.7847          0.0155 0.7528     0.0156           True           3   False
+   logistic_regression   0.7472  0.0152      0.7879          0.0187 0.7472     0.0152          False           0   False
+  logistic_regression      CV F1 0.7472 ± 0.0152  CV ROC-AUC 0.7879 ± 0.0187  thr 0.5941  hold-out F1 0.7897 AUC 0.7958
+  random_forest            CV F1 0.7532 ± 0.0199  CV ROC-AUC 0.7859 ± 0.0186  thr 0.5499  hold-out F1 0.7885 AUC 0.7994
+  hist_gradient_boosting   CV F1 0.7561 ± 0.0178  CV ROC-AUC 0.7877 ± 0.0178  thr 0.3728  hold-out F1 0.7954 AUC 0.8066
+  xgboost                  CV F1 0.7528 ± 0.0156  CV ROC-AUC 0.7847 ± 0.0155  thr 0.3810  hold-out F1 0.7948 AUC 0.8083
+  lightgbm                 CV F1 0.7538 ± 0.0144  CV ROC-AUC 0.7838 ± 0.0174  thr 0.3219  hold-out F1 0.7967 AUC 0.8043
+
+=== class weights: none -> auto chooses logistic_regression ===
+                 model  cv_mean  cv_std  cv_roc_auc  cv_roc_auc_std  cv_f1  cv_f1_std  within_cutoff  complexity  chosen
+         random_forest   0.7574  0.0159      0.7887          0.0180 0.7574     0.0159           True           1   False
+hist_gradient_boosting   0.7561  0.0178      0.7877          0.0178 0.7561     0.0178           True           2   False
+              lightgbm   0.7533  0.0137      0.7870          0.0174 0.7533     0.0137           True           4   False
+               xgboost   0.7528  0.0156      0.7847          0.0155 0.7528     0.0156           True           3   False
+   logistic_regression   0.7516  0.0195      0.7887          0.0189 0.7516     0.0195           True           0    True
+  logistic_regression      CV F1 0.7516 ± 0.0195  CV ROC-AUC 0.7887 ± 0.0189  thr 0.3576  hold-out F1 0.7834 AUC 0.7957
+  random_forest            CV F1 0.7574 ± 0.0159  CV ROC-AUC 0.7887 ± 0.0180  thr 0.4222  hold-out F1 0.7834 AUC 0.8022
+  hist_gradient_boosting   CV F1 0.7561 ± 0.0178  CV ROC-AUC 0.7877 ± 0.0178  thr 0.3728  hold-out F1 0.7954 AUC 0.8066
+  xgboost                  CV F1 0.7528 ± 0.0156  CV ROC-AUC 0.7847 ± 0.0155  thr 0.3810  hold-out F1 0.7948 AUC 0.8083
+  lightgbm                 CV F1 0.7533 ± 0.0137  CV ROC-AUC 0.7870 ± 0.0174  thr 0.3685  hold-out F1 0.7955 AUC 0.8062
+
+=== class weights: balanced -> auto chooses logistic_regression ===
+                 model  cv_mean  cv_std  cv_roc_auc  cv_roc_auc_std  cv_f1  cv_f1_std  within_cutoff  complexity  chosen
+hist_gradient_boosting   0.7538  0.0181      0.7872          0.0154 0.7538     0.0181           True           2   False
+              lightgbm   0.7538  0.0144      0.7838          0.0174 0.7538     0.0144           True           4   False
+         random_forest   0.7532  0.0199      0.7859          0.0186 0.7532     0.0199           True           1   False
+               xgboost   0.7511  0.0082      0.7837          0.0164 0.7511     0.0082           True           3   False
+   logistic_regression   0.7472  0.0152      0.7879          0.0187 0.7472     0.0152           True           0    True
+  logistic_regression      CV F1 0.7472 ± 0.0152  CV ROC-AUC 0.7879 ± 0.0187  thr 0.5941  hold-out F1 0.7897 AUC 0.7958
+  random_forest            CV F1 0.7532 ± 0.0199  CV ROC-AUC 0.7859 ± 0.0186  thr 0.5499  hold-out F1 0.7885 AUC 0.7994
+  hist_gradient_boosting   CV F1 0.7538 ± 0.0181  CV ROC-AUC 0.7872 ± 0.0154  thr 0.3026  hold-out F1 0.7986 AUC 0.8077
+  xgboost                  CV F1 0.7511 ± 0.0082  CV ROC-AUC 0.7837 ± 0.0164  thr 0.3493  hold-out F1 0.7946 AUC 0.8094
+  lightgbm                 CV F1 0.7538 ± 0.0144  CV ROC-AUC 0.7838 ± 0.0174  thr 0.3219  hold-out F1 0.7967 AUC 0.8043
+
+=== paired per-fold F1 of each variant's CHOSEN model vs 'none' ===
+mixed (random_forest) - none (logistic_regression): per fold [0.0046, 0.0105, 0.0008, -0.0086, 0.001] mean +0.0017 paired t p 0.621
+balanced (logistic_regression) - none (logistic_regression): per fold [-0.0136, -0.009, -0.0019, -0.0044, 0.0074] mean -0.0043 paired t p 0.291
+
+=== same model (random forest) under each weighting: CV F1 per fold ===
+  mixed     random_forest [0.7875, 0.7469, 0.7493, 0.747, 0.7355] mean 0.7532
+  none      random_forest [0.7851, 0.75, 0.7456, 0.7555, 0.7505] mean 0.7574
+  balanced  random_forest [0.7875, 0.7469, 0.7493, 0.747, 0.7355] mean 0.7532

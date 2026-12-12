@@ -1,0 +1,24 @@
+document_series by year (train):
+document_series  Ctrl Z Series 1  Ctrl Z Series 2  Ctrl Z Series 3
+year                                                              
+2015.0                         0                0              335
+2016.0                         0                0              420
+2017.0                       281                0              389
+2018.0                       387                0              329
+2019.0                       397                0              249
+2020.0                       532                0              138
+2021.0                       231              508               43
+2022.0                         0              628                0
+2023.0                         0              767                0
+2024.0                         0              757                0
+2025.0                         0               78                0
+document_series in the Kaggle test set: {'Ctrl Z Series 2': 986}
+
+model inputs before 52, after 51 (all columns of X, incl. the customer id used for weighting)
+
+                                CV F1 mean ± sd         CV ROC-AUC threshold hold-out F1 hold-out AUC
+A1 before (series kept)         0.7528 ± 0.0209    0.7861 ± 0.0177    0.5533      0.7912       0.8011
+A1 after (series dropped)       0.7544 ± 0.0214    0.7855 ± 0.0193    0.5423      0.7882       0.8003
+per-fold F1 A1 before (series kept): [0.7878, 0.7423, 0.7541, 0.7459, 0.734]
+per-fold F1 A1 after (series dropped): [0.7907, 0.751, 0.7488, 0.7478, 0.7339]
+paired F1 difference (A1 after (series dropped) - A1 before (series kept)): per fold [0.0029, 0.0088, -0.0053, 0.0018, -0.0001], mean +0.0016, paired t p = 0.518, corrected p = 0.726

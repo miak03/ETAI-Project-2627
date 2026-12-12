@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.evaluate import corrected_paired_test, validation_train_ratio
+from src.metrics import corrected_paired_test, validation_train_ratio
 from src.experiment import assess_classifier, assess_regressor, setup_classification, setup_regression
 from src.results import save_run, save_scores
 from src.tuning import summarize_nested

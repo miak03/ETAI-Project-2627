@@ -1,4 +1,7 @@
-"""Flag columns that carry no predictive signal (noise) for the target."""
+"""Flag columns that carry no predictive signal (noise) for the target.
+
+(Named signal_check, not signal: a module called `signal` shadows Python's built-in `signal` module.)
+"""
 import numpy as np
 import pandas as pd
 from sklearn.feature_selection import mutual_info_classif

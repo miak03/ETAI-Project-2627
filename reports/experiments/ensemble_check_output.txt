@@ -1,0 +1,46 @@
+=== STEP 1: single model, model: auto (one_se on CV F1) ===
+                 model  cv_mean  cv_std  cv_roc_auc  cv_roc_auc_std  cv_f1  cv_f1_std  within_cutoff  complexity  chosen
+               xgboost   0.7567  0.0146      0.7845          0.0139 0.7567     0.0146           True           3   False
+         random_forest   0.7528  0.0209      0.7861          0.0177 0.7528     0.0209           True           1    True
+hist_gradient_boosting   0.7502  0.0236      0.7834          0.0163 0.7502     0.0236           True           2   False
+              lightgbm   0.7501  0.0220      0.7821          0.0159 0.7501     0.0220          False           4   False
+   logistic_regression   0.7493  0.0247      0.7880          0.0186 0.7493     0.0247          False           0   False
+  logistic_regression      CV F1 0.7493 ± 0.0247  CV ROC-AUC 0.7880 ± 0.0186  thr 0.5037  hold-out F1 0.7932 AUC 0.7987   [0.9 min]
+  random_forest            CV F1 0.7528 ± 0.0209  CV ROC-AUC 0.7861 ± 0.0177  thr 0.5533  hold-out F1 0.7912 AUC 0.8011   [0.9 min]
+  hist_gradient_boosting   CV F1 0.7502 ± 0.0236  CV ROC-AUC 0.7834 ± 0.0163  thr 0.3284  hold-out F1 0.7968 AUC 0.8087   [1.9 min]
+  xgboost                  CV F1 0.7567 ± 0.0146  CV ROC-AUC 0.7845 ± 0.0139  thr 0.3848  hold-out F1 0.7956 AUC 0.8058   [0.5 min]
+  lightgbm                 CV F1 0.7501 ± 0.0220  CV ROC-AUC 0.7821 ± 0.0159  thr 0.2777  hold-out F1 0.7879 AUC 0.8038   [1.6 min]
+WINNER: random_forest
+
+=== STEP 2: ensemble (threshold from out-of-fold probabilities only) ===
+  members ['logistic_regression', 'random_forest', 'hist_gradient_boosting', 'xgboost']
+  CV F1 0.7551 ± 0.0222 per fold [0.7884, 0.7429, 0.7596, 0.756, 0.7287]
+  CV ROC-AUC 0.7948 ± 0.0179 per fold [0.8116, 0.7916, 0.7655, 0.8047, 0.8007]
+  threshold (OOF only) 0.4534; hold-out F1 0.8005  ROC-AUC 0.8081
+  REFERENCE ONLY (optimistic: the hold-out helped choose the threshold): pooled threshold 0.4662 -> hold-out F1 0.8057
+  thresholds: {'all': 0.4534, 'recent': 0.4831, 'used': 0.4534, 'pooled with the hold-out': 0.4662}
+  per-member (at their own thresholds, inside the ensemble run):
+    logistic_regression            0.7880   0.7493       0.7932        0.7987
+    random_forest                  0.7884   0.7526       0.7937        0.8001
+    hist_gradient_boosting         0.7876   0.7513       0.8002        0.8072
+    xgboost                        0.7903   0.7579       0.7988        0.8022
+    ensemble (mean)                0.7948   0.7551       0.8005        0.8081
+
+=== STEP 3: paired comparison per fold (ensemble - single winner), same date-gap folds ===
+    metric        ensemble          single                            diff per fold  mean diff  std of diff ensemble wins  p paired t  p corrected t
+     CV F1 0.7551 ± 0.0222 0.7528 ± 0.0209  [0.0006, 0.0006, 0.0055, 0.01, -0.0053]     0.0023       0.0058           4/5      0.4217         0.6596
+CV ROC-AUC 0.7948 ± 0.0179 0.7861 ± 0.0177 [0.0151, 0.013, 0.0072, 0.0085, -0.0003]     0.0087       0.0059           4/5      0.0310         0.1580
+
+=== hold-out: customer-weighted ROC-AUC, precision, recall (each at its own out-of-fold threshold) ===
+                model  threshold     F1  ROC-AUC  weighted ROC-AUC  ROC-AUC w/o top10  weighted F1  precision  recall  predicted returners  real returners    n
+single: random_forest     0.5533 0.7912   0.8011            0.7650             0.7463       0.6082     0.7088  0.8953                  989             783 1298
+             ensemble     0.4534 0.8005   0.8081            0.7831             0.7537       0.6173     0.7387  0.8736                  926             783 1298
+hold-out F1 difference (ensemble - single) +0.0093; paired bootstrap over purchases (2000 resamples, rows treated as independent, so optimistic): sd 0.0051, 95% interval [-0.0008, +0.0195], ensemble better in 96% of resamples
+
+=== Kaggle test rows: how many would change class if we switched ===
+predicted returners: single 786, ensemble 763; rows that change class: 41 of 986 (4.2%); single 1 -> ensemble 0: 32, single 0 -> ensemble 1: 9
+probability: mean |diff| 0.0840
+
+=== STEP 4 (cost): training time ===
+single (train, 5 candidates tuned + refit): 5.9 min   ensemble (4 members tuned + refit): 4.4 min
+  ensemble assess: ensemble 4.2 min

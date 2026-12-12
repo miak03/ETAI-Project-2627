@@ -36,8 +36,12 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
     """
     df = df.copy()
     stats = stats if stats is not None else {}
-    stats.update(rows_in=len(df), duplicate_rows=0, blank_rows=0, recomputed_values={}, filled_values={},
+    stats.update(rows_in=len(df), duplicate_rows=0, blank_rows=0, no_date_rows=0, recomputed_values={}, filled_values={},
                  invalid_values={}, negative_values={})
+    date_column = data_config.get("date_column")
+    # Informational: rows without a purchase date in the raw data (in train.csv these 65 are rows with every feature missing; they are dropped below
+    # as duplicates / blank rows). `no_date_rows` counts the ones that reach the end of the row-dropping steps (a row with features but no date).
+    stats["missing_date_raw"] = int(df[date_column].isna().sum()) if date_column in df.columns else 0
 
     # Exact duplicate rows (every column except the ID, targets included).
     if drop_blank_rows and data_config.get("drop_duplicates", False):
@@ -53,6 +57,14 @@ def clean_data(df: pd.DataFrame, data_config: dict, drop_blank_rows: bool = True
         before = len(df)
         df = df.dropna(subset=features, how="all")
         stats["blank_rows"] = before - len(df)
+
+        # A training row needs its purchase date (the date-gap folds and the hold-out are built on it). The date cannot be rebuilt exactly from the
+        # row itself (no previous-purchase date in it), so such a row is dropped and counted. (None is left in train.csv: all 65 rows without a date
+        # are blank rows and went in the steps above.)
+        if date_column in df.columns:
+            before = len(df)
+            df = df[df[date_column].notna()]
+            stats["no_date_rows"] = before - len(df)
 
     # Recompute corrupted columns from the row itself (e.g. mean = total / count). Done before the
     # negative check so sign-flipped values are repaired instead of lost.

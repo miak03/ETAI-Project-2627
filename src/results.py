@@ -90,7 +90,9 @@ def cleaning_report(stats: dict) -> str:
         f"raw rows: {stats['rows_in']}",
         f"exact duplicate rows dropped: {stats['duplicate_rows']}",
         f"blank rows dropped: {stats['blank_rows']}",
-        f"rows after cleaning: {stats['rows_in'] - stats['duplicate_rows'] - stats['blank_rows']}",
+        f"rows without a purchase date dropped (besides the blank ones): {stats.get('no_date_rows', 0)}"
+        f" (rows without a date in the raw data: {stats.get('missing_date_raw', 0)}; blank and duplicate ones are counted above)",
+        f"rows after cleaning: {stats['rows_in'] - stats['duplicate_rows'] - stats['blank_rows'] - stats.get('no_date_rows', 0)}",
         f"values recomputed from the row (inconsistent): {nonzero(stats['recomputed_values'])}",
         f"missing values filled from the row: {nonzero(stats['filled_values'])}",
         f"invalid values set to missing (row constraints): {nonzero(stats['invalid_values'])}",

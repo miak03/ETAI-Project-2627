@@ -1,0 +1,71 @@
+=== B. Conformal intervals on the CV folds (returners; earlier folds calibrate, the fold is checked) ===
+ level  fold validation from  version   n  q (log)  coverage  median width  mean width
+ 0.800     2         2018-05    plain 441    1.994     0.896         6,266       9,901
+ 0.800     2         2018-05 weighted 441    2.000     0.896         6,303       9,961
+ 0.800     3         2019-08    plain 435    1.790     0.871         4,302       9,202
+ 0.800     3         2019-08 weighted 435    1.665     0.857         3,764       8,051
+ 0.800     4         2020-10    plain 442    1.638     0.873         3,678       8,012
+ 0.800     4         2020-10 weighted 442    1.492     0.835         3,136       6,832
+ 0.800     5         2021-10    plain 440    1.575     0.857         3,504       8,335
+ 0.800     5         2021-10 weighted 440    1.361     0.798         2,759       6,563
+ 0.900     2         2018-05    plain 441    2.419     0.943         9,684      15,303
+ 0.900     2         2018-05 weighted 441    2.350     0.934         9,033      14,274
+ 0.900     3         2019-08    plain 435    2.211     0.913         6,659      14,242
+ 0.900     3         2019-08 weighted 435    2.108     0.906         5,992      12,816
+ 0.900     4         2020-10    plain 442    2.189     0.943         6,549      14,266
+ 0.900     4         2020-10 weighted 442    2.038     0.943         5,609      12,217
+ 0.900     5         2021-10    plain 440    2.102     0.914         6,104      14,519
+ 0.900     5         2021-10 weighted 440    1.684     0.880         3,943       9,378
+
+summary over the folds:
+ level  version  mean coverage  mean |cov - level|  min coverage  folds below level  mean median-width EUR
+ 0.800    plain          0.874               0.074         0.857                  0                  4,438
+ 0.800 weighted          0.846               0.048         0.798                  1                  3,991
+ 0.900    plain          0.928               0.028         0.913                  0                  7,249
+ 0.900 weighted          0.916               0.026         0.880                  1                  6,144
+level 0.8: rule picks weighted
+level 0.9: rule picks weighted
+
+half-life table (same folds, level 0.8; inf = plain):
+ half_life_days  mean_coverage  mean_abs_gap  min_fold_coverage  mean_quantile  folds
+         60.000          0.836         0.053              0.766          1.596      4
+        120.000          0.846         0.048              0.798          1.629      4
+        240.000          0.856         0.056              0.811          1.662      4
+        480.000          0.863         0.063              0.832          1.693      4
+        960.000          0.870         0.070              0.850          1.718      4
+            inf          0.874         0.074              0.857          1.749      4
+
+=== A. Revenue simulation on the CV folds (known-at-the-time errors and market spread, calibrator from earlier folds) ===
+ fold validation from  customers  errors known  sigma market   draws             market  real total  expected total  bias %    median       low      high  width/median %  inside
+    2         2018-04        814           343         0.290  pooled with market factor     873,738       2,468,710     183 2,365,050 1,599,342 3,474,101              79   False
+    2         2018-04        814           343         0.290  pooled            without     873,738       2,468,710     183 2,459,780 2,226,639 2,730,652              20   False
+    2         2018-04        814           343         0.290 matched with market factor     873,738       1,859,955     113 1,780,070 1,209,395 2,600,693              78   False
+    2         2018-04        814           343         0.290 matched            without     873,738       1,859,955     113 1,854,800 1,715,479 2,014,363              16   False
+    3         2019-08        829           781         0.328  pooled with market factor     881,840       1,863,776     111 1,749,004 1,123,704 2,722,552              91   False
+    3         2019-08        829           781         0.328  pooled            without     881,840       1,863,776     111 1,835,318 1,607,154 2,149,933              30   False
+    3         2019-08        829           781         0.328 matched with market factor     881,840       1,222,114      39 1,151,764   750,480 1,764,646              88    True
+    3         2019-08        829           781         0.328 matched            without     881,840       1,222,114      39 1,221,546 1,133,837 1,314,208              15   False
+    4         2020-11        814          1237         0.393  pooled with market factor     950,294         960,685   1.093   886,052   526,697 1,491,713             109    True
+    4         2020-11        814          1237         0.393  pooled            without     950,294         960,685   1.093   950,968   838,775 1,089,055              26    True
+    4         2020-11        814          1237         0.393 matched with market factor     950,294         774,428     -19   720,159   429,602 1,186,136             105    True
+    4         2020-11        814          1237         0.393 matched            without     950,294         774,428     -19   773,518   707,377   843,935              18   False
+    5         2021-11        829          1655         0.353  pooled with market factor     852,428       1,669,725      96 1,560,061   976,156 2,485,321              97   False
+    5         2021-11        829          1655         0.353  pooled            without     852,428       1,669,725      96 1,659,266 1,468,341 1,885,762              25   False
+    5         2021-11        829          1655         0.353 matched with market factor     852,428       1,242,733      46 1,165,150   729,467 1,831,151              95    True
+    5         2021-11        829          1655         0.353 matched            without     852,428       1,242,733      46 1,241,119 1,154,687 1,330,641              14   False
+
+summary over the folds:
+                            mean_abs_bias  mean_bias  inside  folds  width
+draws   market                                                            
+matched with market factor           53.9       44.7       3      4   91.5
+        without                      53.9       44.7       0      4   15.7
+pooled  with market factor           97.7       97.7       1      4   94.1
+        without                      97.7       97.7       1      4   25.4
+rule picks: matched draws
+
+why both overstate on the early folds (what the simulation knew vs what happened in the fold):
+ fold  predicted return rate  real return rate  known errors n  known err mean  known err sd  fold err mean  fold err sd  real mean spend (returners)  mean spend, known errors, matched
+    2                  0.669             0.528             343           0.660         1.370          0.091        1.219                        2,032                              3,501
+    3                  0.558             0.574             781           0.350         1.330         -0.196        1.253                        1,853                              2,508
+    4                  0.538             0.550            1237           0.142         1.346          0.054        1.190                        2,121                              1,717
+    5                  0.581             0.491            1655           0.128         1.305         -0.103        1.183                        2,094                              2,720

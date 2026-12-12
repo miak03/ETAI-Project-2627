@@ -18,6 +18,8 @@ data:
     - "spend_next_90d"
     - "purchase_date"
     - "random_noise"   # planted decoy (single-feature AUC ~0.505)
+    - "document_series"   # a time proxy: series 3 only until 2021, series 1 2017-2021, series 2 since 2021, and every Kaggle test row is series 2
+                          # (measured: CV F1 +0.0016, paired p = 0.52; hold-out F1 0.7912 -> 0.7882; reports/FIXES_ROUND.md)
   # Row-wise repairs: where column != numerator / denominator (|diff| > tolerance, denominator > 0),
   # recompute it from the row itself (applied to train and test; uses no other rows).
   recompute_columns:
@@ -87,6 +89,8 @@ data:
 
 test_set:
   size: 0.2
+  # Read only when cv.temporal is false: then the folds are shuffled and stratified (src/splits.py), a comparison setup for experiments
+  # (the Kaggle test set is later in time, so the temporal folds are the real ones). Kept for that comparison; unused in temporal mode.
   random_state: 42
 
 preprocessing:
@@ -220,10 +224,13 @@ evaluation:
 # "ensemble" = the mean of the models in `ensemble` below (an option, not the default: see that block).
 model: "auto"
 
-# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble).
-# notebooks/combining_models.ipynb: in our tests this mean beat the single logistic regression that "auto" picks in the
-# folds (CV ROC-AUC 0.788 -> 0.794, p 0.016), the backtest (F1 0.752 -> 0.757) and the hold-out (F1 0.794 -> 0.801).
-# Not the default yet: explanations (explain, client reasons) still need one model, and we still have to decide it as a group.
+# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble). An option, NOT the default.
+# What we measured (reports/ENSEMBLE_CHECK.md), both times on the same date-gap folds with every threshold taken from out-of-fold probabilities only:
+#  - against the deployed random forest, 5 folds: CV F1 +0.0023 (paired p = 0.42), CV ROC-AUC +0.0087 (p = 0.03, corrected 0.16), hold-out F1 0.8005 vs 0.7912;
+#  - re-test after the review fixes, 10 shorter folds, against the single model `auto` then picks (logistic regression): CV F1 +0.0047 (p = 0.25, better in 8 of 10
+#    folds), CV ROC-AUC +0.0048 (p = 0.12), hold-out F1 0.7942 vs 0.7800.
+# The rule (adopt only if the CV F1 is better with p < 0.05 and the hold-out F1 is not lower) was not met, so the single model stays; the earlier note that the ensemble
+# beat the single logistic regression referred to a threshold pooled with the hold-out, which is no longer used.
 ensemble:
   members: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost"]
   # Per-member preprocessing overrides: ordinal encoding helped the three tree models (same notebook).
@@ -231,21 +238,23 @@ ensemble:
     random_forest: {encoder: "ordinal"}
     hist_gradient_boosting: {encoder: "ordinal"}
     xgboost: {encoder: "ordinal"}
-  # Threshold from the out-of-fold and hold-out probabilities pooled (notebooks/metrics_and_threshold.ipynb); false = out-of-fold only.
-  pool_holdout_threshold: true
+  # false = the threshold comes from out-of-fold probabilities only (the hold-out stays an independent exam). true would pool the hold-out into it
+  # (optimistic: notebooks/metrics_and_threshold.ipynb); reports/ENSEMBLE_CHECK.md shows the difference (+0.005 F1).
+  pool_holdout_threshold: false
 
+# Class weighting: none for every candidate (no class_weight). It used to be "balanced" for logistic regression, random forest and LightGBM only. Measured with the
+# full automatic selection (tuned candidates, date-gap folds): none -> logistic regression, CV F1 0.7516; balanced for all -> logistic regression, CV F1 0.7472
+# (paired p = 0.29): none is not worse, and simpler (reports/FIXES_ROUND.md). Customer weighting (training.customer_weighting) is separate and stays on.
 models:
   - name: "logistic_regression"
     class: "LogisticRegression"
     params:
       max_iter: 5000
-      class_weight: "balanced"
       random_state: 42
   - name: "random_forest"
     class: "RandomForestClassifier"
     params:
       n_estimators: 300
-      class_weight: "balanced"
       random_state: 42
       n_jobs: -1
   - name: "hist_gradient_boosting"
@@ -261,7 +270,6 @@ models:
   - name: "lightgbm"
     class: "LGBMClassifier"
     params:
-      class_weight: "balanced"
       random_state: 42
       n_jobs: -1
       verbosity: -1
@@ -354,9 +362,6 @@ regression:
   # The regressor `train` deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
   # training spend, same folds) is reported with every run.
   model: "auto"
-  # Multiply expm1(prediction) by mean(exp(residuals)) of the training part (log-target models). Off: it helps
-  # the tree models by ~60 EUR (inside the fold std) and makes linear regression much worse (2192 -> 2642).
-  smearing: false
   # Bias correction of the EUR prediction (src/bias_correction.py, reports/REGRESSOR_BIAS.md): "none" = plain expm1 of the log-scale
   # prediction (about the median spend, so totals come out low); "smearing" = Duan: exp(prediction) x mean(exp(residual)) - 1;
   # "ratio" = expm1(prediction) x sum(real) / sum(predicted). The factor is estimated on the out-of-fold predictions of the
@@ -385,8 +390,9 @@ regression:
       params: {random_state: 42, n_jobs: -1, verbosity: -1}
   metrics: ["neg_rmse_eur", "neg_mae_eur", "r2_eur"]
   selection_metric: "neg_rmse_eur"
-  # Regression keeps its original categorical handling (the top-level `preprocessing` block now
-  # uses a "missing" level and rare-level grouping for classification); these override it.
+  # The regressor keeps its OWN preprocessing and feature selection (these blocks override the shared top-level ones used for classification).
+  # Tested with the classification settings (reports/FIXES_ROUND.md, A2): CV RMSE 2,130 -> 2,234 EUR (+104), worse in 4 of 5 folds,
+  # hold-out RMSE 2,320 -> 2,332, MAE 1,224 -> 1,253, so the regressor keeps its own settings.
   preprocessing:
     categorical_strategy: "most_frequent"
     min_level_count: null
@@ -429,6 +435,72 @@ regression:
         model__min_child_samples: {type: int, low: 5, high: 200, log: true}
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
+
+# Uncertainty of the spend (src/conformal.py, src/revenue_range.py, reports/CONFORMAL.md).
+# Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
+# (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
+# folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
+# Drift alarm (src/drift.py; predict and the dashboard): PSI is shown for every feature the classifier uses, but "retrain?" is decided only on these
+# BEHAVIOUR features. Reason: the cumulative history features (prior_*, customer_since_year, customer_tenure_days) and the calendar features grow or
+# change by construction as customers get older and seasons change, so their PSI is large even when behaviour is unchanged (reports/DRIFT.md).
+drift:
+  alarm_features:
+    - "days_since_previous_purchase"
+    - "purchase_frequency"
+    - "recency_ratio"
+    - "gap_regularity"
+    - "recent_activity_ratio"
+    - "spend_momentum"
+    - "avg_recent_order_value"
+    - "avg_item_value"
+    - "discount_rate"
+    - "tax_rate"
+    - "shipping_rate"
+    - "cost_ratio"
+    - "spend_30d"
+    - "spend_90d"
+    - "spend_180d"
+    - "spend_365d"
+    - "purchase_count_30d"
+    - "purchase_count_90d"
+    - "purchase_count_180d"
+    - "purchase_count_365d"
+    - "Total Bruto"
+    - "Total Imp_"
+    - "Total Portes"
+    - "Total Desc_ Global"
+    - "Total Desc_ Linha"
+    - "Custo"
+    - "N_ Detalhes"
+    - "invoice_count_current_purchase"
+    - "payment_type"
+    - "transport_method"
+    - "warehouse"
+    - "salesperson"
+
+# Revenue range: `simulations` simulated 90-day periods (customers return with the calibrated probability, spend = prediction + one past error, one shared
+# market factor); simulation_errors "matched" draws the error among customers with a similar predicted spend (the errors depend on the level, so "pooled"
+# draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).
+conformal:
+  level: 0.8
+  version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions.csv
+  half_life_days: 120
+  simulations: 10000
+  simulation_errors: "matched"   # "matched" or "pooled"
+  market_noise_correction: true  # subtract the sampling noise of the block averages from the market spread
+  seed: 42
+
+# Walk-forward prediction of the test set (src/walk_forward.py, reports/WALK_FORWARD.md). PENDING THE TA'S APPROVAL, so it is OFF.
+# `python main.py predict --walk-forward` (only with enabled: true) predicts test.csv window by window: for the window starting at s the
+# classifier and the regressor (the saved bundles' pipelines, never re-tuned) are refit on train.csv plus the test rows dated at least
+# cv.gap_days (98) before s, whose labels are rebuilt from purchases dated before s only, and predict that window's rows. The result goes to a NEW
+# file (results/<candidate_file>), never to an official Version file or to spend_predictions.csv.
+walk_forward:
+  enabled: false
+  step_months: 1                 # retrain every N months, from the first test date
+  reestimate_threshold: false    # false = the saved threshold at every retraining; true = re-estimated from out-of-fold probabilities each time
+  candidate_file: "ATI_Group_17_WalkForward_candidate.csv"
+  spend_candidate_file: "spend_predictions_WalkForward_candidate.csv"
 
 # Purchase history shown by `python main.py client` and the dashboard (src/history.py).
 history:

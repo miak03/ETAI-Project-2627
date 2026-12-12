@@ -18,11 +18,15 @@ A model name instead pins that model (only it is assessed). model = "ensemble" (
 the `ensemble.members` and saves the mean of their probabilities (notebooks/combining_models.ipynb).
 """
 import time
+import numpy as np
 from datetime import datetime
 from pathlib import Path
 
 from src.calibration import calibrated_threshold, fit_calibrator
+from src.conformal import choose_half_life, fit_conformal
+from src.revenue_range import revenue_inputs
 from src.config import config_hash
+from src.drift import make_reference
 from src.experiment import assess_classifier, assess_ensemble, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import library_versions, load_model, save_model, save_run, save_scores
 from src.selection import select_model
@@ -82,6 +86,12 @@ def train(task: str, config: dict) -> None:
     }
     if calibration:
         bundle["calibrated_threshold"] = calibrated_threshold(bundle)     # the raw threshold on the calibrated scale
+    if regression:
+        bundle.update(spend_uncertainty(config, ctx, result))
+    else:      # the reference of every kept feature for the drift alarm (src/drift.py): decile edges and bin shares of the training rows
+        oof = np.asarray(result["oof"], dtype=float)
+        valid = ~np.isnan(oof)
+        bundle["drift_reference"] = make_reference(ctx["X"], bundle["kept_features"], ctx["y"], float((oof[valid] >= result["threshold"]).mean()))
     path = output["regressor_path"] if regression else output["classifier_path"]
     save_model(bundle, path)
     run = result["row"]["run"] + "_train"
@@ -92,6 +102,21 @@ def train(task: str, config: dict) -> None:
              f"and saved to {path}\nFeatures kept by the refit pipeline ({len(bundle['kept_features'])}): "
              + ", ".join(bundle["kept_features"]) + "\n")
     print(f"  saved {model} to {path} (refit on all {len(ctx['X'])} rows)")
+
+
+def spend_uncertainty(config: dict, ctx: dict, result: dict) -> dict:
+    """The conformal quantiles and the revenue-simulation inputs of the regressor, from its out-of-fold predictions on the training part."""
+    settings = config.get("conformal", {})
+    if not settings or result.get("oof") is None:
+        return {}
+    y_eur = ctx["y_train"].to_numpy(dtype=float)
+    y_fit = np.log1p(y_eur) if result["log_target"] else y_eur
+    half_life = settings.get("half_life_days", 120)
+    if half_life == "auto":
+        half_life, _ = choose_half_life(result["oof"], y_fit, ctx["dates_train"], ctx["cv"], settings.get("level", 0.8))
+    return {"conformal": fit_conformal(result["oof"], y_fit, ctx["dates_train"], float(half_life), default=settings.get("version", "weighted"),
+                                       level=settings.get("level", 0.8)),
+            "revenue_simulation": revenue_inputs(result["oof"], y_fit, ctx["dates_train"], y_eur, float(half_life), settings.get("market_noise_correction", True))}
 
 
 def add_arguments(parser) -> None:

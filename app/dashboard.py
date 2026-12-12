@@ -19,7 +19,10 @@ from src.history import (describe, first_time_buyers, load_history_table, purcha
                          settings as history_settings, summarize)
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
 from src.explain import reason_text, reasons
-from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning
+from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
+from src.conformal import conformal_interval
+from src.drift import alarm_list, drift_table, status as drift_status
+from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
 
 
 st.set_page_config(
@@ -413,6 +416,11 @@ try:
     # regressor's prediction for EVERY row, so the value of a non-returner can be ranked (value-weighted spend).
     predictions["expected_spend_next_90d"] = predictions["spend_if_returning"]
     predictions["spend_if_returning"] = spend_if_returning(purchase, config, regressor)
+    # The regressor's model output (log scale) and its conformal interval for the spend of a returning customer (None for an older regressor).
+    predictions["spend_model_output"] = spend_output(purchase, config, regressor)
+    _low, _high = conformal_interval(regressor, predictions["spend_model_output"].to_numpy())
+    if _low is not None:
+        predictions["spend_lower"], predictions["spend_upper"] = _low, _high
     # The value uses the CALIBRATED probability (the decision keeps the raw one); same as the raw one if the model has no calibrator.
     predictions["calibrated_probability"] = calibrated_probability(classifier, predictions["return_probability"])
     predictions["calibrated_threshold"] = calibrated_threshold(classifier)     # the decision threshold on the calibrated scale
@@ -431,6 +439,35 @@ if len(predictions) != len(purchase):
     )
     st.stop()
 
+
+# Drift panel: how far the uploaded rows are from the training data, feature by feature (src/drift.py).
+with st.expander("Data drift check (is the new data like the training data?)"):
+    reference = classifier.get("drift_reference")
+    if not reference:
+        st.info("The saved classifier has no drift reference (retrain it to get one).")
+    else:
+        drift = drift_table(reference, model_inputs(purchase, config)[1], alarm_list(config))
+        behaviour, history = drift[drift["alarm"]], drift[~drift["alarm"]]
+        counts = behaviour["status"].value_counts()
+        st.write(f"**Behaviour features** (decide the alarm): **{int(counts.get('large', 0))}** with a large shift (PSI >= 0.25), **{int(counts.get('moderate', 0))}** moderate "
+                 f"(0.1 - 0.25), **{int(counts.get('ok', 0))}** stable, out of {len(behaviour)}.")
+        columns = {"feature": "Feature", "psi": "PSI", "status": "Shift", "type": "Type"}
+        shown = behaviour[behaviour["status"] != "ok"]
+        if shown.empty:
+            st.success("No behaviour feature has drifted: no retraining needed because of the inputs.")
+        else:
+            st.dataframe(shown.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
+            if (behaviour["status"] == "large").any():
+                st.warning("Large behaviour drift: the model should be retrained on recent data.")
+        if len(history):
+            st.caption(f"History and calendar features ({len(history)}) are expected to grow over time as customers get older and are not used for the alarm: "
+                       f"{int((history['status'] == 'large').sum())} large, {int((history['status'] == 'moderate').sum())} moderate.")
+            with st.expander("Show them"):
+                st.dataframe(history.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
+        returned_share = float(predictions["repeat_purchase_90d"].mean())
+        st.caption(f"Predicted returners: {returned_share:.1%} of the uploaded purchases; training return rate {reference['base_rate']:.1%}"
+                   + ("" if reference.get("predicted_share") is None else f", predicted share on the training part {reference['predicted_share']:.1%}")
+                   + ". PSI = Population Stability Index of the feature's training deciles vs the new data (0.1 moderate, 0.25 large).")
 
 # Attach identifiers and dates from the original upload.
 metadata = purchase[
@@ -676,6 +713,64 @@ else:
     )
 
 # --------------------------------------------------
+# 7b. Who should get an incentive?
+# --------------------------------------------------
+
+st.divider()
+st.header("Who should get an incentive?")
+
+if customer_results.empty:
+    st.info("No identified customers are available.")
+else:
+    incentive = add_incentive_segments(customer_results)
+    incentive_summary = segment_summary(incentive)
+    st.write(
+        "Customers are ranked by **value at risk**: the chance that the customer does *not* return, times what they would spend if they did. "
+        "Each customer is counted once (latest uploaded purchase)."
+    )
+    for col, (_, seg) in zip(st.columns(3), incentive_summary.iterrows()):
+        col.metric(
+            seg["segment"],
+            f"{int(seg['customers']):,} customers ({seg['share']:.0%})",
+            f"value at risk €{seg['total_value_at_risk']:,.0f}",
+            delta_color="off",
+        )
+    st.caption(
+        "Likely to return = calibrated probability at or above the calibrated decision threshold. "
+        "At risk and valuable = below the threshold and a predicted spend (if returning) in the top half of the scored customers. "
+        "At risk, low value = below the threshold and the bottom half."
+    )
+    choice = st.selectbox("Show segment:", ["All", *incentive_summary["segment"]], index=0)
+    shown_incentive = incentive if choice == "All" else incentive[incentive["segment"] == choice]
+    incentive_table = shown_incentive.sort_values("value_at_risk", ascending=False)[
+        [customer_column, "calibrated_probability", "calibrated_threshold", "spend_if_returning", "value_at_risk", "segment"]
+    ].rename(columns={
+        customer_column: "Customer ID",
+        "calibrated_probability": "Probability of returning",
+        "calibrated_threshold": "Decision threshold",
+        "spend_if_returning": "Spend if returning (€)",
+        "value_at_risk": "Value at risk (€)",
+        "segment": "Segment",
+    })
+    st.dataframe(incentive_table, use_container_width=True, hide_index=True)
+    st.caption(
+        "Customer ID: the customer. Probability of returning: the calibrated chance of buying again within 90 days. "
+        "Decision threshold: the probability from which the model says \"returns\". "
+        "Spend if returning: the model's prediction of the spend if they do buy again. "
+        "Value at risk: (1 - probability) x spend if returning. Segment: the group by the rule above. Click a column header to sort."
+    )
+    to_contact = incentive[incentive["segment"] == VALUABLE].sort_values("value_at_risk", ascending=False)
+    contact_columns = [customer_column, "calibrated_probability", "calibrated_threshold", "spend_if_returning", "value_at_risk"] + \
+        [c for c in ("spend_lower", "spend_upper") if c in to_contact.columns]
+    st.download_button(
+        f"Download the 'At risk and valuable' list ({len(to_contact):,} customers)",
+        to_contact[contact_columns].to_csv(index=False).encode("utf-8"),
+        file_name="at_risk_and_valuable_customers.csv",
+        mime="text/csv",
+        disabled=to_contact.empty,
+    )
+
+# --------------------------------------------------
 # 8. Customer Explorer
 # --------------------------------------------------
 
@@ -874,6 +969,11 @@ else:
                         "Predicted conditional spend",
                         f"€{latest_prediction['spend_if_returning']:,.2f}",
                     )
+                    if "spend_lower" in latest_prediction:
+                        col2.caption(
+                            f"{config.get('conformal', {}).get('level', 0.8):.0%} interval for a returning customer: "
+                            f"€{latest_prediction['spend_lower']:,.0f} - €{latest_prediction['spend_upper']:,.0f}"
+                        )
 
                     col3.metric(
                         "Expected spend",

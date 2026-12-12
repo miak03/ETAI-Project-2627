@@ -22,7 +22,7 @@ from sklearn.exceptions import ConvergenceWarning
 
 from src import bias_correction
 from src.data import classification_xy, load_training_data, regression_xy, split_numeric_categorical
-from src.evaluate import (
+from src.metrics import (
     build_scorers,
     choose_threshold,
     f1_threshold,
@@ -36,7 +36,7 @@ from src.evaluate import (
 )
 from src.model import MeanEnsemble, build_pipeline
 from src.results import cleaning_report
-from src.signal import detect_noise
+from src.signal_check import detect_noise
 from src.splits import describe_splits, make_splits
 from src.tuning import nested_cross_validate, summarize_nested, tune_pipeline
 
@@ -333,7 +333,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
     """Assess one regressor (EUR metrics) on the training part, then evaluate it on the hold-out returners."""
     config, cv = ctx["config"], ctx["cv"]
     reg_cfg = config["regression"]
-    tuning_cfg, selection_cfg = reg_cfg.get("tuning", {}), reg_cfg.get("feature_selection", {})
+    tuning_cfg, selection_cfg = reg_cfg.get("tuning", {}), reg_cfg.get("feature_selection", config.get("feature_selection", {}))
     metrics, selection = reg_cfg["metrics"], reg_cfg["selection_metric"]
     model_cfg = find_model(reg_cfg["models"], model_name)
     # A model can opt out of the log target (log_target: false) and train on the raw EUR spend; its
@@ -354,8 +354,7 @@ def assess_regressor(ctx: dict, model_name: str, log=print) -> dict:
                                               regression=True)
     floor = floor_scores["validation"].mean()
 
-    pipeline = build_pipeline(ctx["prep"], model_cfg, selection_cfg, target_type="continuous",
-                              smearing=reg_cfg.get("smearing", False) and log_target, memory=memory)
+    pipeline = build_pipeline(ctx["prep"], model_cfg, selection_cfg, target_type="continuous", memory=memory)
     untuned_scores, _ = cross_validate_pipeline(pipeline, ctx["X_train"], y_fit, cv, scorers, selection,
                                                 regression=True)
     untuned = untuned_scores["validation"].mean()
