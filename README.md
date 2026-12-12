@@ -87,8 +87,8 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
 | `src/conformal.py`, `src/revenue_range.py` | Conformal intervals for the spend (plain / recency-weighted) and the simulated revenue range (evaluate report only); stored in the saved regressor (`conformal`, `revenue_simulation`). |
-| `src/drift.py` | Drift alarm: PSI of every feature the model uses (training deciles stored in the saved classifier); the "retrain?" verdict uses only the behaviour features in `drift.alarm_features`. |
-| `src/incentive.py` | Value at risk and the three incentive segments of the dashboard. |
+| `src/drift.py` | Drift alarm: PSI of every feature the model uses (training deciles stored in the saved classifier); the alarm verdict uses only the behaviour features in `drift.alarm_features`. |
+| `src/incentive.py` | Value at risk and the three segments of the dashboard's ranked list for action. |
 | `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction. Evaluation only (`reports/WALK_FORWARD.md`): not used, no significant gain for the tuned model. |
 | `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
 | `reports/` | Tracked write-ups, indexed in reading order in `reports/README.md`: `FIXES_ROUND.md`, `CONFORMAL.md`, `DRIFT.md`, `WALK_FORWARD.md`, `ENSEMBLE_CHECK.md`, `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
@@ -264,14 +264,14 @@ and written as `spend_lower` / `spend_upper` to `results/spend_predictions.csv` 
 
 ## Drift alarm
 
-At train time the classifier stores, for every feature it uses, the decile bin edges and the share of rows per bin of the training data. `python main.py predict` prints the **Population Stability Index** (PSI) of every feature between the training data and the new data (>= 0.1 moderate, >= 0.25 large) and decides "retrain?" only on the **behaviour features** (`drift.alarm_features`: rates, ratios, recency, rolling windows, the purchase itself); the cumulative history and calendar features are shown separately as expected to grow over time.
+At train time the classifier stores, for every feature it uses, the decile bin edges and the share of rows per bin of the training data. `python main.py predict` prints the **Population Stability Index** (PSI) of every feature between the training data and the new data (>= 0.1 moderate, >= 0.25 large) and raises the alarm only on the **behaviour features** (`drift.alarm_features`: rates, ratios, recency, rolling windows, the purchase itself); the cumulative history and calendar features are shown separately as expected to grow over time.
 It also compares the share of predicted returners with the training return rate; the dashboard has the same check in an expander. `reports/DRIFT.md` has the result for test.csv.
 
-## Who should get an incentive? (dashboard)
+## Two views of the scored customers (dashboard)
 
-The dashboard ranks the scored customers (each once, latest uploaded purchase) by **value at risk** = (1 - calibrated probability of returning) x predicted spend if returning, and puts each into one of three plain segments:
+**Segment overview** (purchases and customers) shows how the scored records split into four groups by the return decision and the predicted spend. **Ranked list for action** says who to look at first: it ranks the scored customers (each once, latest uploaded purchase) by **value at risk** = (1 - calibrated probability of returning) x predicted spend if returning, and puts each into one of three plain segments:
 **Likely to return** (calibrated probability at or above the calibrated decision threshold), **At risk and valuable** (below the threshold and a predicted spend in the top half of the scored customers) and **At risk, low value**
-(below the threshold, bottom half). It shows the number of customers and the total value at risk per segment, a sortable table with a one-line explanation of every column, and a CSV download of the "At risk and valuable" list (`src/incentive.py`).
+(below the threshold, bottom half). It shows the number of customers and the total value at risk per segment, a sortable table with a one-line explanation of every column, and a CSV download of the "At risk and valuable" list (`src/incentive.py`). The suggested actions in both views are business hypotheses for review: the model does not estimate the effect of an intervention.
 
 ## Calibration
 
@@ -353,7 +353,7 @@ Following the Week 10 class, we made the numeric imputer a setting (`preprocessi
 | the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: spend and the 80% range `spend_lower` / `spend_upper`), and the drift table in the terminal |
 | one purchase of `test.csv` | `python main.py client --id 10000006` | probability, decision, spend with its 80% range, purchase history and main reasons, printed |
 | your own purchase(s) | `python main.py client --file new_purchase.csv` or `--json '{...}'` (quoting: see above) | the same, for each row |
-| a whole file, on screen | `python main.py dashboard`, then upload the CSV | predictions for every row, segments, ranked list, drift check and CSV downloads |
+| a whole file, on screen | `python main.py dashboard`, then upload the CSV | predictions for every row, segment overview, ranked list for action, drift check and CSV downloads |
 
 To run `predict` on another file, copy `config.yaml`, point `data.test_path` and `output.spend_predictions` of the copy to your files and run `python main.py predict --config <copy>`. Use `predict` for this, not `python main.py` alone, which would retrain because the `data` section changed.
 

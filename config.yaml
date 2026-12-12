@@ -426,7 +426,7 @@ regression:
 # Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
 # (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
 # folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
-# Drift alarm (src/drift.py; predict and the dashboard): PSI is shown for every feature the classifier uses, but "retrain?" is decided only on these
+# Drift alarm (src/drift.py; predict and the dashboard): PSI is shown for every feature the classifier uses, but the alarm is decided only on these
 # BEHAVIOUR features. Reason: the cumulative history features (prior_*, customer_since_year, customer_tenure_days) and the calendar features grow or
 # change by construction as customers get older and seasons change, so their PSI is large even when behaviour is unchanged (reports/DRIFT.md).
 drift:

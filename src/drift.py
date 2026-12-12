@@ -7,7 +7,7 @@ share of missing values is its own bin) or the share per level (categorical colu
 
 PSI < 0.1: stable; 0.1 to 0.25: moderate shift; >= 0.25: large shift (a common rule of thumb, from credit scoring).
 
-The retrain verdict uses only the BEHAVIOUR features (config `drift.alarm_features`): the cumulative history features and the calendar features drift by
+The alarm verdict uses only the BEHAVIOUR features (config `drift.alarm_features`): the cumulative history features and the calendar features drift by
 construction (customers get older, seasons differ), so they are shown but marked "not used for the alarm".
 """
 import numpy as np
@@ -69,7 +69,7 @@ def alarm_list(config: dict | None) -> list | None:
 
 
 def drift_table(reference: dict, X_new: pd.DataFrame, alarm_features: list | None = None) -> pd.DataFrame:
-    """PSI and status of every feature of the stored reference, largest first; `alarm` = the feature counts for the retrain verdict."""
+    """PSI and status of every feature of the stored reference, largest first; `alarm` = the feature counts for the alarm verdict."""
     rows = [{"feature": f, "psi": psi(ref, X_new[f]), "type": ref["type"]} for f, ref in reference["features"].items() if f in X_new.columns]
     table = pd.DataFrame(rows, columns=["feature", "psi", "type"]).sort_values("psi", ascending=False).reset_index(drop=True)
     table["status"] = table["psi"].map(status)
@@ -94,11 +94,12 @@ def drift_lines(reference: dict, X_new: pd.DataFrame, predicted_share: float | N
         lines.append(f"  (history / calendar features, not used for the alarm: {int((other.status == 'large').sum())} large, "
                      f"{int((other.status == 'moderate').sum())} moderate of {len(other)}; they grow by construction as customers get older)")
     if large:
-        lines.append("  -> large behaviour drift: the model should be retrained on recent data (python main.py --retrain).")
+        lines.append("  -> large behaviour drift: check the model on recent data; in our walk-forward test retraining did not improve the tuned "
+                     "model (reports/WALK_FORWARD.md).")
     elif len(flagged):
-        lines.append("  -> moderate behaviour drift: keep an eye on it; retrain if it grows.")
+        lines.append("  -> moderate behaviour drift: keep an eye on it.")
     else:
-        lines.append("  -> no behaviour drift: no retraining needed because of the inputs.")
+        lines.append("  -> no behaviour drift in the inputs.")
     if predicted_share is not None and reference.get("base_rate") is not None:
         extra = "" if reference.get("predicted_share") is None else f"; the model predicted {reference['predicted_share']:.1%} returners on the training part"
         lines.append(f"Predicted returners {predicted_share:.1%} of these rows vs the training return rate {reference['base_rate']:.1%}{extra}")

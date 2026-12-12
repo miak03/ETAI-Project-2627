@@ -10,7 +10,7 @@ For new data the **Population Stability Index** of a feature is `sum over bins o
 Besides the features, `predict` compares the share of predicted returners with the training return rate.
 
 **Which features decide the alarm.** The first version fired on every feature and flagged 11 of 27 as large. Most of those are history counters that grow by construction as customers get older (`prior_total_spend`, `prior_purchase_count`, ...), so a large PSI there is not a change in behaviour.
-The "retrain?" verdict (in `predict` and the dashboard) now uses only the **behaviour features** listed in `config.yaml` under `drift.alarm_features` (17 of the 27 features this classifier keeps): rates, ratios, recency, rolling 30-365 day windows, the discount/tax/cost amounts and the basket of the purchase itself.
+The alarm verdict (in `predict` and the dashboard) now uses only the **behaviour features** listed in `config.yaml` under `drift.alarm_features` (17 of the 27 features this classifier keeps): rates, ratios, recency, rolling 30-365 day windows, the discount/tax/cost amounts and the basket of the purchase itself.
 The cumulative history features, the calendar features and the customer profile (region) are still computed and shown, in a second table, marked "expected to grow over time, not used for the alarm".
 
 ## test.csv against the training data (986 rows against 6,469)
@@ -76,7 +76,7 @@ PSI by quarter of the test period (rows; moderate and large counts among the 17 
 
 ## What it means for the model, and the link to walk-forward retraining
 
-- The alarm fires ("large behaviour drift, retrain"), and it should be taken as **"look at the data"**, not as "the predictions are wrong". PSI rules of thumb come from credit scoring, where inputs rarely accumulate; here even some behaviour ratios are partly ageing effects.
+- The alarm fires ("large behaviour drift: check the model on recent data"), and it should be taken as **"look at the data"**, not as "the predictions are wrong". PSI rules of thumb come from credit scoring, where inputs rarely accumulate; here even some behaviour ratios are partly ageing effects.
 - **Retraining on recent data is the usual answer, and we tested it** (`WALK_FORWARD.md`): on our hold-out, retraining every month (training rows at least 98 days old) changed the ROC-AUC by +0.002 and the F1 by about -0.004 (not significant) for the tuned model, and only narrowed the spend underestimate from 72% to 77% of the real mean.
   So a large PSI on the history features did not translate into a loss in accuracy for the model we deploy: it ranks customers by relative loyalty, which survives a uniform ageing of the history.
 - This is the "fairer alarm" the first version proposed: the features that accumulate by construction and the calendar features no longer count. The remaining drift is behavioural (discounts, spend level, baskets) plus the ageing effect on the ratios described above.

@@ -86,7 +86,7 @@ def run(args, config: dict) -> None:
             interval = "" if spend_low is None else f"  (interval for the spend of a returning customer, {interval_level:.0%}: {spend_low[i]:,.0f} - {spend_high[i]:,.0f} EUR)"
             print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR{interval}")
         else:
-            print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
+            print("  expected spend in the next 90 days: 0 EUR (not expected to return)")
 
         decision_reasons = ([f"{n}. {reason_text(r, clf_ex.scale, 'classification')}" for n, r in enumerate(reasons(clf_ex, i, 3), start=1)]
                             if explained else [])
