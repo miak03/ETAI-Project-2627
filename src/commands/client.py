@@ -9,14 +9,13 @@ will they spend? Uses the saved models (run `train` first; this never retrains).
 Columns the purchase doesn't provide are treated as missing (a brand-new customer has no history),
 so the same command works for new and returning customers.
 """
-import argparse
 import json
 
 import pandas as pd
 
 from src.data import load_data
 from src.history import describe, first_time_buyers, history_lines, load_history_table, purchase_from_row, settings
-from src.explain import LOG_SPEND, PROBABILITY, ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
+from src.explain import ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
 from src.calibration import calibrated_threshold, format_probability_pair
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_intervals
 

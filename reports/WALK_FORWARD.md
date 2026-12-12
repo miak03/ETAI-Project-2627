@@ -1,7 +1,7 @@
 # Walk-forward retraining (week 12, section 3)
 
 Reproduce: `python reports/experiments/label_reconstruction.py`, `python reports/experiments/walk_forward_eval.py`, `python reports/experiments/walk_forward_context.py`
-(outputs saved next to the scripts in `reports/experiments/`). The code is in `src/walk_forward.py`; the Kaggle candidate is behind a switch that is **off** (see section 5).
+(outputs saved next to the scripts in `reports/experiments/`). The code is in `src/walk_forward.py`. It is **not used: no significant gain for the tuned model** (sections 5 and 6).
 `config.yaml` defaults, `models/`, `results/ATI_Group_17_Version14.csv` and `results/spend_predictions.csv` were not changed.
 
 ## 1. Why retraining matters, and the rule we must respect
@@ -65,19 +65,17 @@ histogram gradient boosting 0.795 -> 0.798, logistic regression 0.801 -> 0.798. 
 Training time grows with the number of retrainings (2 s once, 18 s every 3 months, 53 s monthly for the classifier alone; 139 s more if the threshold is re-estimated each time) which is small here. The real cost is organisational: a monthly retrain needs the labels of the last
 months rebuilt or collected, and a monitoring routine for the retrained model.
 
-## 5. The walk-forward Kaggle candidate (built, OFF, pending the TA's approval)
+## 5. The check that it cannot leak, and what the candidate showed (not used: no significant gain for the tuned model)
 
-`python main.py predict --walk-forward` predicts test.csv window by window (config `walk_forward`, `enabled: false` by default; the command refuses to run while it is off). For the window starting at *s* (every month from the first test date, 17 windows) the saved pipelines are refit on
-train.csv plus the test rows dated at least 98 days before *s*, with those test rows' labels (and spends, from `Total a Pagar`) **rebuilt from purchases dated before *s* only**, and predict that window's rows. The result goes to **new** files, `results/ATI_Group_17_WalkForward_candidate.csv` and
-`results/spend_predictions_WalkForward_candidate.csv`, never to an official Version file (the command refuses such a name). The saved threshold is used at every retraining (`reestimate_threshold: false`; section 3 shows no gain from re-estimating it).
+For a window starting at *s*, the pipelines are refit on train.csv plus the test rows dated at least 98 days before *s*, with those test rows' labels (and spends, from `Total a Pagar`) **rebuilt from purchases dated before *s* only**, and predict that window's rows.
 
 Tests (`tests/test_walk_forward.py`): the labels rebuilt at *s* equal a brute-force rebuild and do not change when purchases dated on or after *s* are removed or rewritten; every training set holds only rows at least 98 days older than the window start; and rewriting **everything**
 dated from a given month on (features, purchases, labels) leaves every prediction of an earlier window bit-for-bit unchanged (and the same test fails if an earlier window is rewritten, so it can detect a leak).
 
-On the real test set the candidate predicts 780 of 986 purchases to return (79.1%) and **differs from `ATI_Group_17_Version14.csv` in 10 of 986 rows (1.0%)**. The training sets grow from 6,469 rows (windows up to 2025-08) to 7,214 rows (the last window, with 745 test rows whose labels were rebuilt).
+While the candidate was still a command (review round, 3 Dec 2026), it was run once with the random-forest models of that time: it predicted 780 of 986 purchases to return (79.1%) and differed from `ATI_Group_17_Version14.csv` in 10 of 986 rows (1.0%); the training sets grew from 6,469 rows to 7,214.
+The command that wrote candidate files was removed in the final round; the evaluation code and the leak tests stay.
 
 ## 6. Recommendation
 
-1. **Keep the single-training submission as the official one.** On our hold-out the tuned classifier gains nothing measurable from retraining (ROC-AUC +0.002, F1 -0.004 to 0, p > 0.4), which is consistent with the small number of rows the candidate would change (10 of 986).
+1. **Keep the single training.** On our hold-out the tuned classifier gains nothing measurable from retraining (ROC-AUC +0.002, F1 -0.004 to 0, p > 0.4). The final submission is trained once.
 2. **Report it as a finding**: retraining helps weak or untuned models (XGBoost +0.013, untuned random forest +0.008), not a tuned one; it narrows the spend underestimate by only 4 points and raises its RMSE.
-3. **If the TA approves**, the candidate file can be generated in about a minute and is a low-cost, low-risk extra submission to test the idea on the real period (the test period is 16 months, so drift could matter more there than on our hold-out, which we cannot know in advance). Until then the switch stays off.

@@ -15,14 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so
 
 from src.config import load_config
 from src.calibration import calibrated_threshold, format_probability_pair
-from src.history import (describe, first_time_buyers, load_history_table, purchase_from_row, purchase_list_text, select_purchases,
-                         settings as history_settings, summarize)
+from src.history import describe, first_time_buyers, load_history_table, purchase_from_row, select_purchases, settings as history_settings
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
 from src.explain import reason_text, reasons
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
 from src.conformal import conformal_interval
-from src.drift import alarm_list, drift_table, status as drift_status
-from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
+from src.drift import alarm_list, drift_table
+from src.incentive import VALUABLE, add_incentive_segments, segment_summary
 
 
 st.set_page_config(
@@ -138,7 +137,6 @@ def show_why_panel(purchase_table, row_index, cfg):
     except Exception as e:
         st.info(f"The explanation is not available ({e}).")
         return
-    order = list(reversed(range(len(ex.names))))
     top = sorted(range(len(ex.names)), key=lambda j: -abs(ex.values[0, j]))[:5]
     labels = [f"{ex.names[j]} = {ex.raw.iloc[0, j]}" for j in top][::-1]
     values = [ex.values[0, j] for j in top][::-1]

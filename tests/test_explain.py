@@ -130,7 +130,6 @@ def test_feature_selection_count_names_and_order_are_validated():
 def test_regression_output_scale():
     X, _ = _data()
     y = np.log1p(np.exp(2 + 0.5 * X.a + 0.2 * X.b))
-    spend = np.expm1(y)
     pipe = build_pipeline(
         PREP,
         {"class": "LinearRegression", "params": {}},

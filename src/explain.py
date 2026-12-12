@@ -24,7 +24,7 @@ from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomFo
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.preprocessing import OneHotEncoder
 
-from src.data import build_X, classification_xy, load_training_data, regression_xy
+from src.data import classification_xy, load_training_data, regression_xy
 
 from src.features import CYCLES
 

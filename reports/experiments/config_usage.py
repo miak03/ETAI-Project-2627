@@ -80,9 +80,8 @@ def main():
     ctx = setup_classification(config)
     r1 = assess_classifier(ctx, "logistic_regression", log=lambda *a: None)
     ctx2 = setup_regression(config)
-    r2 = assess_regressor(ctx2, "linear_regression", log=lambda *a: None)
+    assess_regressor(ctx2, "linear_regression", log=lambda *a: None)
     select_model([r1], config["selection"], "classification", "x")
-    unread = [p for p in leaves(raw) if not any(p == r or p.startswith(r + ".") or r.startswith(p + ".") for r in READ if r)]
     exact_unread = [p for p in leaves(raw) if p not in READ]
     src = "".join(f.read_text() for f in list(ROOT.joinpath("src").rglob("*.py")) + [ROOT / "app" / "dashboard.py", ROOT / "main.py"])
     print("keys not read by the paths run here, and where else their last name appears in src/ app/ main.py:")

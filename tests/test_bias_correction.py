@@ -44,7 +44,6 @@ def _ctx(method, seed=0):
     rng = np.random.default_rng(seed)
     X = pd.DataFrame({"a": x, "b": rng.normal(size=len(x))})
     y = pd.Series(spend)
-    n = len(X)
     cv = [(np.arange(0, 300), np.arange(300, 450)), (np.arange(0, 450), np.arange(450, 600)), (np.arange(0, 600), np.arange(600, 750))]
     config = {"regression": {"models": [{"name": "linear_regression", "class": "LinearRegression", "params": {}}],
                              "metrics": ["neg_rmse_eur", "neg_mae_eur", "r2_eur"], "selection_metric": "neg_rmse_eur", "log_target": True,

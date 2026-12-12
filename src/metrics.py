@@ -135,20 +135,6 @@ def f1_threshold(y, prob) -> float:
     return float(thresholds[np.argmax(f1_curve[:-1])])
 
 
-def choose_threshold(y, oof, cv, threshold_config: dict) -> dict:
-    """F1-optimal threshold from all out-of-fold predictions and from the last `recent_folds` folds.
-
-    Returns {"all": t, "recent": t, "used": t}; threshold.method in the config picks the one used.
-    """
-    y = np.asarray(y)
-    out = {"all": f1_threshold(y, oof)}
-    if isinstance(cv, list):
-        recent = np.concatenate([va for _, va in cv[-threshold_config.get("recent_folds", 2):]])
-        out["recent"] = f1_threshold(y[recent], np.asarray(oof)[recent])
-    out["used"] = out.get(threshold_config.get("method", "all"), out["all"])
-    return out
-
-
 def fold_f1_at_threshold(y, oof, cv, threshold: float) -> np.ndarray:
     """F1 of every validation fold when its out-of-fold probabilities are cut at one `threshold`.
 

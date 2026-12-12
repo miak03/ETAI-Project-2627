@@ -66,20 +66,19 @@ def reconstruct_labels(purchases: pd.DataFrame, as_of, horizon: int = 90, custom
 
 
 # --------------------------------------------------------------------------------------------------
-# Walk-forward prediction of a later period (the Kaggle test set)
+# Walk-forward prediction of a later period (checked by tests/test_walk_forward.py; evaluated in reports/experiments/walk_forward_eval.py)
 # --------------------------------------------------------------------------------------------------
 
 def predict_walk_forward(X_train, y_train, spend_train, dates_train, X_test, dates_test, purchases: pd.DataFrame, n_train_purchases: int,
                          make_classifier, regressor: dict, threshold: float, gap_days: int = 98, step_months: int = 1,
-                         reestimate_threshold=None, log=print) -> pd.DataFrame:
+                         log=print) -> pd.DataFrame:
     """Predict `X_test` window by window; each row is predicted by a model retrained at the start s of its window.
 
     For the window [s, next s): training rows = all `X_train` rows with day <= s - gap_days (real labels) plus the test rows with day <= s - gap_days,
     whose labels and spends are rebuilt from the purchases dated before s only (`reconstruct_labels`); the classifier (`make_classifier()`, a fresh
     estimator with fit / predict_proba) and the regressor (a bundle dict: pipeline, log_target, bias settings) are refit on them and predict the
     window's test rows. `purchases` lists every purchase of train and test (columns customer_id, date, amount), the first `n_train_purchases` rows
-    being the training rows in the order of `X_train`, the rest the test rows in the order of `X_test`. `reestimate_threshold(model_factory, X, y, dates)`
-    (optional) returns the threshold from out-of-fold probabilities of the rows available at s; otherwise `threshold` is used throughout.
+    being the training rows in the order of `X_train`, the rest the test rows in the order of `X_test`. `threshold` is used in every window.
     Returns one row per test row: window_start, probability, decision, threshold, spend (EUR, 0 unless predicted to return), train_rows.
     """
     from sklearn.base import clone
@@ -87,7 +86,7 @@ def predict_walk_forward(X_train, y_train, spend_train, dates_train, X_test, dat
 
     dates_train, dates_test = pd.to_datetime(pd.Series(np.asarray(dates_train))), pd.to_datetime(pd.Series(np.asarray(dates_test)))
     y_train, spend_train = np.asarray(y_train, dtype=float), np.asarray(spend_train, dtype=float)
-    n_train, n_test = len(X_train), len(X_test)
+    n_test = len(X_test)
     window_start = np.full(n_test, np.datetime64("NaT", "ns"))
     probability, threshold_used, spend_out = np.full(n_test, np.nan), np.full(n_test, np.nan), np.zeros(n_test)
     decision_out, rows_out = np.full(n_test, -1), np.zeros(n_test, dtype=int)
@@ -102,53 +101,13 @@ def predict_walk_forward(X_train, y_train, spend_train, dates_train, X_test, dat
         y_fit = np.r_[y_train[train_rows], rebuilt["label"].to_numpy()[test_rows]]
         spend_fit = np.r_[spend_train[train_rows], rebuilt["spend"].to_numpy()[test_rows]]
         model = make_classifier().fit(X_fit, y_fit)
-        thr = reestimate_threshold(make_classifier, X_fit, y_fit, pd.concat([dates_train.iloc[train_rows], dates_test.iloc[test_rows]], ignore_index=True)) \
-            if reestimate_threshold else threshold
         prob = model.predict_proba(X_test.iloc[predict_rows])[:, 1]
-        decision = (prob >= thr).astype(int)
+        decision = (prob >= threshold).astype(int)
         reg_rows = np.where((y_fit == 1) & ~np.isnan(spend_fit))[0]
         reg_model = clone(regressor["pipeline"]).fit(X_fit.iloc[reg_rows], np.log1p(spend_fit[reg_rows]) if regressor.get("log_target") else spend_fit[reg_rows])
         spend = np.where(decision == 1, bundle_eur(regressor, reg_model.predict(X_test.iloc[predict_rows])), 0.0)
         window_start[predict_rows], probability[predict_rows], decision_out[predict_rows] = np.datetime64(s), prob, decision
-        threshold_used[predict_rows], spend_out[predict_rows], rows_out[predict_rows] = thr, spend, len(X_fit)
-        log(f"  window {s:%Y-%m-%d}: trained on {len(train_rows)} train.csv rows + {len(test_rows)} test rows with rebuilt labels, predicted {len(predict_rows)} rows (threshold {thr:.4f})")
+        threshold_used[predict_rows], spend_out[predict_rows], rows_out[predict_rows] = threshold, spend, len(X_fit)
+        log(f"  window {s:%Y-%m-%d}: trained on {len(train_rows)} train.csv rows + {len(test_rows)} test rows with rebuilt labels, predicted {len(predict_rows)} rows (threshold {threshold:.4f})")
     return pd.DataFrame({"window_start": window_start, "probability": probability, "decision": decision_out, "threshold": threshold_used,
                          "spend": spend_out, "train_rows": rows_out})
-
-
-def threshold_from_out_of_fold(config: dict):
-    """A `reestimate_threshold` callback: the F1-optimal threshold of the out-of-fold probabilities of the available rows (date-gap folds)."""
-    from src.metrics import build_scorers, cross_validate_pipeline, f1_threshold
-    from src.splits import date_gap_splits
-
-    def callback(make_classifier, X, y, dates):
-        cv = date_gap_splits(dates.reset_index(drop=True), config["cv"]["n_splits"], config["cv"].get("gap_days", 98))
-        _, oof = cross_validate_pipeline(make_classifier(), X, np.asarray(y), cv, build_scorers(["roc_auc"]), "roc_auc")
-        ok = ~np.isnan(oof)
-        return f1_threshold(np.asarray(y)[ok], oof[ok])
-    return callback
-
-
-def predict_test_walk_forward(config: dict, classifier: dict, regressor: dict, step_months: int = 1, reestimate: bool = False, log=print) -> pd.DataFrame:
-    """Walk-forward predictions for test.csv with the deployed settings (the saved bundles' pipelines, never re-tuned)."""
-    from sklearn.base import clone
-
-    from src.data import classification_xy, load_data, load_training_data
-    from src.predict import model_inputs
-
-    data_config = config["data"]
-    train, _ = load_training_data(config)
-    X_train, y_train, dates_train = classification_xy(train, config)
-    spend_train = train[config["regression"]["target"]].reindex(X_train.index).to_numpy(dtype=float)
-    rows, X_test = model_inputs(load_data(data_config["test_path"]), config)
-    dates_test = pd.to_datetime(rows[data_config["date_column"]]).reset_index(drop=True)
-    columns = {"customer_id": data_config["customer_column"], "date": data_config["date_column"], "amount": "Total a Pagar"}
-    purchases = pd.concat([train[list(columns.values())].reset_index(drop=True), rows[list(columns.values())].reset_index(drop=True)], ignore_index=True)
-    purchases.columns = list(columns)
-    log(f"walk-forward prediction: {len(X_train)} train rows, {len(X_test)} test rows, retrain every {step_months} month(s), gap {config['cv'].get('gap_days', 98)} days")
-    result = predict_walk_forward(
-        X_train, y_train.to_numpy(), spend_train, dates_train.to_numpy(), X_test.reset_index(drop=True), dates_test.to_numpy(), purchases, len(X_train),
-        lambda: clone(classifier["pipeline"]), regressor, classifier["threshold"], config["cv"].get("gap_days", 98), step_months,
-        threshold_from_out_of_fold(config) if reestimate else None, log)
-    result.insert(0, data_config["id_column"], rows[data_config["id_column"]].to_numpy())
-    return result

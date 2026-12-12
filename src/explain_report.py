@@ -18,9 +18,7 @@ from sklearn.inspection import permutation_importance
 from sklearn.metrics import f1_score, roc_auc_score
 
 from src.data import load_data
-from src.explain import (LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table,
-                         format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale,
-                         to_probability, transform, positive_class_index, model_output)
+from src.explain import LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table, format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale, to_probability, positive_class_index, model_output
 from src.experiment import setup_classification, setup_regression
 from src.results import save_model
 
@@ -356,7 +354,6 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     prob = to_probability(clf_ex.output, clf_ex.scale).astype(float)
     spend_all = np.expm1(reg_ex.output) if reg_ex.scale == LOG_SPEND else reg_ex.output
     for name, ex in (("classifier", clf_ex), ("regressor", reg_ex)):
-        gap = float(np.abs(ex.base + ex.values.sum(1) - ex.output).max())
         md.append(
             f"- Additivity check ({name}, final deployment model): "
             f"mean |base + sum(SHAP) - model output| = {ex.reconstruction['mean_absolute_error']:.2g}; "
@@ -404,7 +401,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     # ---- local, classifier (test.csv)
     print("Local cases ...", flush=True)
     cases = select_test_cases(X, raw, prob, spend_all, threshold)
-    clf_cases, reg_case_rows = [], []
+    clf_cases = []
     md += ["\n## Local explanations: classifier, unseen test purchases\n"]
     for case in cases:
         for pos, i in enumerate(case["rows"]):

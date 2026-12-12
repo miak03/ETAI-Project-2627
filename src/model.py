@@ -8,8 +8,6 @@ from lightgbm import LGBMClassifier, LGBMRegressor
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import (
-    AdaBoostClassifier,
-    BaggingClassifier,
     GradientBoostingClassifier,
     GradientBoostingRegressor,
     HistGradientBoostingClassifier,
@@ -20,61 +18,10 @@ from sklearn.ensemble import (
 from sklearn.feature_selection import SelectorMixin
 from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
-from sklearn.random_projection import SparseRandomProjection
-from sklearn.tree import DecisionTreeClassifier
 from sklearn.utils.validation import has_fit_parameter
 from xgboost import XGBClassifier, XGBRegressor
 
 from src.preprocessing import build_preprocessor
-
-
-class ObliqueTree(ClassifierMixin, BaseEstimator):
-    """A decision tree that splits on `n_components` random sparse linear combinations of the features.
-
-    Each split is then a slanted hyperplane instead of an axis-parallel cut (Week 6 class). The projection is drawn
-    once per tree (`random_state`), so a bagged forest of these gets different directions per tree.
-    `sample_weight` reaches the tree, so customer-weighted training works through the bagging.
-    """
-
-    def __init__(self, n_components: int = 10, density="auto", max_depth=None, min_samples_leaf: int = 1,
-                 max_features="sqrt", random_state=None):
-        self.n_components = n_components
-        self.density = density
-        self.max_depth = max_depth
-        self.min_samples_leaf = min_samples_leaf
-        self.max_features = max_features
-        self.random_state = random_state
-
-    def fit(self, X, y, sample_weight=None):
-        X = np.asarray(X, dtype=float)
-        n_components = min(self.n_components, X.shape[1])       # never more directions than features kept
-        self.projection_ = SparseRandomProjection(n_components=n_components, density=self.density,
-                                                  random_state=self.random_state).fit(X)
-        self.tree_ = DecisionTreeClassifier(max_depth=self.max_depth, min_samples_leaf=self.min_samples_leaf,
-                                            max_features=self.max_features, random_state=self.random_state)
-        self.tree_.fit(self.projection_.transform(X), y, sample_weight=sample_weight)
-        self.classes_ = self.tree_.classes_
-        return self
-
-    def predict_proba(self, X):
-        return self.tree_.predict_proba(self.projection_.transform(np.asarray(X, dtype=float)))
-
-    def predict(self, X):
-        return self.classes_[np.argmax(self.predict_proba(X), axis=1)]
-
-
-def oblique_random_forest(n_estimators: int = 100, random_state=None, n_jobs=None, **tree_params):
-    """Oblique random forest (Week 6 class): bagging of ObliqueTree (bootstrap rows, random directions per tree).
-
-    `tree_params` go to every tree; tuned as `model__estimator__<param>`.
-    """
-    return BaggingClassifier(estimator=ObliqueTree(**tree_params), n_estimators=n_estimators,
-                             random_state=random_state, n_jobs=n_jobs)
-
-
-def adaboost(max_depth: int = 1, **params):
-    """AdaBoost (Week 6 class) over decision trees of depth `max_depth` (1 = stumps); tuned as `model__estimator__max_depth`."""
-    return AdaBoostClassifier(estimator=DecisionTreeClassifier(max_depth=max_depth), **params)
 
 
 _MODELS = {
@@ -87,8 +34,6 @@ _MODELS = {
     "HistGradientBoostingClassifier": HistGradientBoostingClassifier,
     "XGBClassifier": XGBClassifier,
     "LGBMClassifier": LGBMClassifier,
-    "AdaBoost": adaboost,                            # functions work in the registry like classes
-    "ObliqueRandomForest": oblique_random_forest,
     # regression
     "LinearRegression": LinearRegression,
     "Ridge": Ridge,                                  # regularised linear regression (tested in notebooks/spend_regression.ipynb)

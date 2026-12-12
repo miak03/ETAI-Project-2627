@@ -48,7 +48,6 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/dashboard.py` | `dashboard`: starts Streamlit on `app/dashboard.py`. |
 | `app/dashboard.py` | The predictive dashboard (Streamlit), with model-score explanations, business hypotheses for review, and value-weighted predicted spend. |
 | `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
-| `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
 | `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
 | `src/history.py` | Purchase history of a customer (summary, purchase list, first-purchase context), shared by `client` and the dashboard. |
 | `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
@@ -56,7 +55,7 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/conformal.py`, `src/revenue_range.py` | Conformal intervals for the spend (plain / recency-weighted) and the simulated revenue range (evaluate report only); stored in the saved regressor (`conformal`, `revenue_simulation`). |
 | `src/drift.py` | Drift alarm: PSI of every feature the model uses (training deciles stored in the saved classifier); the "retrain?" verdict uses only the behaviour features in `drift.alarm_features`. |
 | `src/incentive.py` | Value at risk and the three incentive segments of the dashboard. |
-| `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction (`predict --walk-forward`, **pending TA approval, off by default**). |
+| `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction. Evaluation only (`reports/WALK_FORWARD.md`): not used, no significant gain for the tuned model. |
 | `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
 | `reports/` | Tracked write-ups: `FIXES_ROUND.md`, `CONFORMAL.md`, `DRIFT.md`, `WALK_FORWARD.md`, `ENSEMBLE_CHECK.md`, `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
@@ -127,9 +126,7 @@ python main.py assess --model xgboost           # assess one classifier (a name;
 python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
 python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines, big-spender and missing-spend checks -> reports/EXPECTED_SPEND.md
-python main.py predict --walk-forward             # PENDING TA APPROVAL (off: config walk_forward.enabled): predict test.csv month by month with retrained models -> results/ATI_Group_17_WalkForward_candidate.csv (never an official file)
 python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
-python main.py experiment                       # reproduce the classification-choice tables (weighting on/off, all classifiers; ~10 min)
 python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
 ```
 
@@ -211,7 +208,7 @@ Implemented in `clean_data` and configured in `config.yaml`. We explain the reas
 - Row-wise validity rules (`row_constraints`): `spend_365d` becomes missing if it is a placeholder (≥ 1e8), negative, below `spend_180d` or above `prior_total_spend` (`spend_365d` excludes the current purchase); `prior_max_purchase_value` becomes missing if it exceeds `prior_total_spend`. Applied to train and test.
 - Impossible negative values become missing. `random_noise` (a decoy, AUC 0.505) is dropped.
 - Missing history values are recovered from exact identities of the same row (`derive_columns`, run last, only fills): `days_since_previous_purchase = tenure − mean gap × (prior purchases − 1)` and the reverse for `prior_mean_gap_days`, `spend_365d = spend_180d` when no purchase fell between 180 and 365 days ago (or `= prior_total_spend` when every prior purchase is in the year), `prior_max_purchase_value = prior_total_spend` with one prior purchase. Each identity holds on every row where it can be checked; it recovers ~500 training and ~70 test values.
-- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). The engineered `discount_impact` is dropped the same way (see below; we also found it with the VIF check in `notebooks/data_cleaning.ipynb`).
+- `Total Liquido` and `Total a Pagar` are exact combinations of the other monetary columns and are dropped after feature engineering (the ratios still use them). A further engineered copy, the absolute discount (= `Total Desc_ Global` + `Total Desc_ Linha`), duplicated the raw columns and was removed (the VIF check in `notebooks/data_cleaning.ipynb` found it).
 - Our ablation in `notebooks/data_cleaning.ipynb` shows that no cleaning rule changes the score beyond fold noise: we keep the rules because they fix values that are wrong, and the recovery step is the best variant for the tree models.
 - `commercial_zone` and `payment_type` are **not** dropped: they are kept as features, and levels unseen in training (21% of test rows are in zones unseen in train) become `"other"`.
 - Categoricals: missing values become their own level (`"missing"`) and levels with fewer than 30 training rows are grouped into `"other"` (fitted per fold, inside the pipeline).
@@ -244,8 +241,6 @@ The dashboard ranks the scored customers (each once, latest uploaded purchase) b
 
 The random forest is over-confident in the middle of the range (scored 0.65 -> 51% return on the hold-out; Brier 0.1917). `calibration.method` (`isotonic`, `sigmoid` or `null`) stores a `CalibratedClassifierCV`-based calibrator, fitted on the date-gap out-of-fold probabilities of the training part, next to the classifier (hold-out Brier 0.1804 with isotonic). Because it is monotone, calibration does not improve CV F1, so the **decision threshold and the Kaggle submission keep using the raw probabilities**. The calibrated probability feeds the dashboard's value-weighted predicted spend and is shown by `client` and the dashboard, always next to the **calibrated threshold** (the calibrator applied to the raw threshold, stored in the model bundle): a probability of 49% against a calibrated threshold of 48% is classified as a predicted return, matching the raw comparison. Isotonic is a step function, so a tiny slope inside the steps (`ProbabilityCalibrator.TIE_BREAK`, 0.01 percentage points at most) keeps the order of the raw probabilities and the comparison exact for every row. Details, reliability plot and before/after numbers: `reports/CALIBRATION.md`; reproduce with `python main.py calibration`.
 
-The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Linha`, Spearman 0.996 with the raw `Total Desc_ Linha`) is dropped through `data.drop_after_features`; the raw columns carry the same information.
-
 ## Final models (automatic selection)
 
 `model` and `regression.model` are `"auto"` in `config.yaml`: `python main.py train` tunes and cross-validates **every** model of the task on the same date-gap folds (as `compare` does), picks the winner with the `selection` rule, then refits and saves only the winner (a model name instead pins that model). With the default rule `one_se` (the one-standard-error rule, Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning*, 2009, section 7.10) the chosen model is the simplest one (`selection.complexity_order`, simplest first) whose CV score is at least the best mean minus its standard error (std / sqrt(number of folds)); `one_std` uses the looser cut-off best mean minus one std, and `best` simply takes the highest CV score. A simpler model is preferred when the data cannot tell the models apart, because it is less likely to be overfitted to the folds.
@@ -259,7 +254,7 @@ We tested this in `notebooks/tuning_and_ensembles.ipynb` (same date-gap folds, 3
 - Tuning adds 0.02-0.05 CV ROC-AUC to the tree models (it closes their overfitting gap, train − validation, from ~0.22 to 0.02-0.04) and 0.003 to logistic regression. The best trial is found by trial 28 at the latest, and trials 21-30 add at most 0.0013, so we consider 30 trials enough.
 - Every model's tuning chose `select__min_votes = 1`, the lowest allowed value: the models want more features than the `VoteSelector` keeps by default.
 - Nested CV shows that the tuned CV score is optimistic by 0.004 (logistic regression) and 0.014 (HistGradientBoosting); the ranking doesn't change.
-- We also tuned and compared AdaBoost and an oblique random forest (`src/model.py`: `AdaBoost`, `ObliqueRandomForest`). They are statistically tied with our five models on CV F1 and weaker on the hold-out, so we did not add them to the deployed model list. All eight models are within 0.008 CV F1 of each other (every paired test p ≥ 0.12).
+- We also tested AdaBoost and an oblique random forest in `notebooks/tuning_and_ensembles.ipynb` and did not adopt them (statistically tied with our five models on CV F1, weaker on the hold-out); their code has since been removed from `src/model.py`, so those two cells of the notebook keep their saved results but no longer re-run.
 - The random-forest search space from the Week 6 class (fixed 300 trees, `max_features` tuned) and two rate features (`overdue_ratio`, `recent_share`) gave no gain.
 
 ## Feature selection: what the evidence says

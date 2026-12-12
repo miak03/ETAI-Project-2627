@@ -1,3 +1,5 @@
+*Historical (21 Nov 2026, random-forest era); the current model choice is in README and reports/ENSEMBLE_CHECK.md / FIXES_ROUND.md.*
+
 # Classification: choosing the final model by F1
 
 Tuning (Optuna, 30 trials) optimises CV ROC-AUC for every model. The final model is chosen by CV F1 at the
@@ -7,7 +9,7 @@ from the same date-gap folds (5 folds, 98-day gap) and seeds, all five classifie
 recent folds, 2 values: report only, never used to choose). Hold-out = the latest 20% of the training rows,
 scored at the threshold from the out-of-fold predictions; also never used to choose.
 
-Reproduce the tables with `python main.py experiment` (about 10 minutes; writes `results/experiment_classification.md`).
+The tables were produced with a `python main.py experiment` command that has since been removed (it is in the git history).
 
 ## Tables
 ### customer_weighting = true
