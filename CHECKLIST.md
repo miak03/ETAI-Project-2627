@@ -71,7 +71,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ⬜ Zip `Group17_ETAI_2627.zip` with all the code used to decide and produce the final results (exploration only if relevant).
 - ✅ Repo README explaining how to run on Mac and Windows.
 - ✅ Kaggle submission (Version15, 0.812).
-- ⬜ Verify the repo clones and runs end-to-end without interruption (they will clone and run it — failures are heavily penalized).
+- ✅ Fresh clone verified on Mac (new venv, pytest, pipeline reuses the saved models, submission identical to Version15). ⬜ Not yet run on a Windows machine.
 
 ## Deliverables
 1. `Group17_ETAI_2627.zip` — all project code.

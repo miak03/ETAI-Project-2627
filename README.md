@@ -129,6 +129,8 @@ On a Mac, XGBoost and LightGBM also need the OpenMP library: `brew install libom
 
 Then, with the environment active:
 
+The `#` comments in the command blocks below work in PowerShell, Mac and Linux terminals. **Windows cmd** does not know them: type the command without the comment.
+
 **The whole pipeline, one command**
 
 ```bash
