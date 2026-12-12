@@ -137,7 +137,7 @@ python main.py --retrain  # retrains both tasks from scratch (~9 min), then pred
 ```
 
 **The trained models are included in the repository** (`models/classifier.joblib`, `models/regressor.joblib`: the ones behind the final Kaggle submission, `ATI_Group_17_Version15.csv`). So `python main.py` **reuses them and only predicts** (seconds); it prints `Models: REUSED`. It writes
-`results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv`. `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine.
+`results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv`. `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine. Only `train` and `--retrain` write the model files; every other command just reads them.
 
 It also retrains on its own if a model file is missing or was trained with a different config: it compares a hash of the `data`, `test_set`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `training`, `calibration`, `model`, `models`, `ensemble`, `selection`, `tuning` and `regression`
 sections stored in each saved model. Changing `output` paths, `evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
@@ -161,8 +161,10 @@ python main.py assess --task regression --model xgboost
 python main.py explain                          # SHAP plots + cross-checks for both models -> reports/explain/ (trains first if no saved models)
 python main.py evaluate                         # expected spend over ALL hold-out customers (non-returners = 0 EUR), four-case error split, baselines, big-spender and missing-spend checks -> reports/EXPECTED_SPEND.md
 python main.py calibration                      # reliability plot + Brier score, raw vs calibrated probabilities -> reports/calibration/
-python main.py dashboard                        # commercial dashboard (needs the saved models: run python main.py first)
+python main.py dashboard                        # commercial dashboard in the browser (upload a CSV such as data/Project_data/test.csv)
 ```
+
+The first time Streamlit runs on a computer it may ask for an email address in the terminal: press Enter to skip.
 
 Quoting the JSON differs by shell:
 

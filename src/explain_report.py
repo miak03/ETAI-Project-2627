@@ -20,7 +20,6 @@ from sklearn.metrics import f1_score, roc_auc_score
 from src.data import load_data
 from src.explain import LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table, format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale, to_probability, positive_class_index, model_output
 from src.experiment import setup_classification, setup_regression
-from src.results import save_model
 
 KEY_COLUMNS = ["prior_purchase_count", "purchase_count_365d", "spend_365d", "prior_total_spend",
                "days_since_previous_purchase", "customer_tenure_days", "Total Bruto"]
@@ -576,9 +575,6 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         for population, diagnostics in groups.items():
             diagnostic_rows.append({"bundle": bundle_name, "population": population, **diagnostics})
     pd.DataFrame(diagnostic_rows).to_csv(out / "shap_diagnostics.csv", index=False)
-
-    save_model(classifier, config["output"]["classifier_path"])
-    save_model(regressor, config["output"]["regressor_path"])
 
     path = out / "summary.md"
     path.write_text("\n".join(md) + "\n", encoding="utf-8")

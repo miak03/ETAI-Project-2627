@@ -24,3 +24,10 @@ def test_a_change_of_a_model_setting_still_makes_the_saved_models_stale():
     changed["cv"]["gap_days"] += 1
     up_to_date, why = models_status(changed)
     assert not up_to_date and "different config" in why
+
+
+def test_only_train_writes_the_saved_models():
+    """The committed models are the ones behind the submission: explain, calibration, evaluate, predict... only read them."""
+    writers = sorted(str(path.relative_to(ROOT)) for folder in ("src", "app") for path in (ROOT / folder).rglob("*.py")
+                     if "save_model(" in path.read_text(encoding="utf-8") or "joblib.dump(" in path.read_text(encoding="utf-8"))
+    assert writers == ["src/commands/train.py", "src/results.py"]
