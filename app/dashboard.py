@@ -38,6 +38,12 @@ st.write(
     "spending, alongside aggregated customer statistics."
 )
 
+st.info(
+    "The model predicts customer behaviour; it does not estimate campaign "
+    "effectiveness or causal effects. Suggested actions are hypotheses for "
+    "business review, not proven interventions."
+)
+
 
 @st.cache_resource(show_spinner="Preparing the explanations ...")
 def get_explainers(config_path: str):
@@ -125,7 +131,7 @@ def show_history_panel(purchase_table, row_index, cfg):
 
 
 def show_why_panel(purchase_table, row_index, cfg):
-    """Top 5 SHAP reasons of the return decision for one purchase, as a small bar chart and one sentence."""
+    """Top 5 SHAP contributions to the return score for one purchase."""
     try:
         classifier_explainer, _ = get_explainers(os.environ.get("ETAI_CONFIG", "config.yaml"))
         ex = classifier_explainer.explain(scoring_X(purchase_table.loc[[row_index]], cfg))
@@ -141,18 +147,20 @@ def show_why_panel(purchase_table, row_index, cfg):
     fig, ax = plt.subplots(figsize=(6, 2.4))
     ax.barh(labels, [v * scale for v in values], color=["#d6336c" if v > 0 else "#1c7ed6" for v in values])
     ax.axvline(0, color="grey", lw=0.8)
-    ax.set_xlabel(f"effect on the return decision ({unit}); right = towards returning")
+    ax.set_xlabel(f"contribution to the model score ({unit}); right = higher return score")
     ax.tick_params(labelsize=7)
     fig.tight_layout()
     st.pyplot(fig)
     plt.close(fig)
+    st.caption("Feature contributions describe the model output; they are not causal effects.")
     average = float(to_probability(ex.base[0], ex.scale))
     classifier = classifier_explainer.bundle
     raw_p = float(to_probability(ex.output[0], ex.scale))
     p, t = format_probability_pair(float(calibrated_probability(classifier, raw_p)), calibrated_threshold(classifier))
-    verdict = "will return" if raw_p >= classifier["threshold"] else "will not return"
+    verdict = "predicted return" if raw_p >= classifier["threshold"] else "predicted non-return"
     at = " (right at the threshold: at or above counts as returning)" if p == t else ""
-    st.write(f"Probability of returning: {p} (threshold {t}) -> {verdict}{at}. The bars explain the raw model score "
+    st.write(f"Estimated return probability: {p} (threshold {t}) -> model classification: {verdict}{at}. "
+             "The bars explain the raw model score "
              f"({raw_p:.1%} against the raw threshold {classifier['threshold']:.1%}; the average purchase scores {average:.1%}), "
              "which makes the decision. " + sentence(ex, 0, "classification"))
 
@@ -186,19 +194,19 @@ def add_customer_segments(df):
             & df["return_probability"].ge(nonreturning_probability.median()).fillna(False)
         )
 
-    df["customer_segment"] = "Low priority"
+    df["customer_segment"] = "Predicted non-return / lower score"
 
     df.loc[
         high_return & high_spend,
         "customer_segment",
-    ] = "High potential"
+    ] = "Predicted return / higher spend"
 
-    df.loc[retention_opportunity, "customer_segment"] = "Retention opportunity"
+    df.loc[retention_opportunity, "customer_segment"] = "Potential retention target"
 
     df.loc[
         high_return & ~high_spend,
         "customer_segment",
-    ] = "Maintain relationship"
+    ] = "Predicted return / lower spend"
 
     return df
 
@@ -217,10 +225,10 @@ def show_segmentation(df, title):
         .value_counts()
         .reindex(
             [
-                "High potential",
-                "Retention opportunity",
-                "Maintain relationship",
-                "Low priority",
+                "Predicted return / higher spend",
+                "Potential retention target",
+                "Predicted return / lower spend",
+                "Predicted non-return / lower score",
             ],
             fill_value=0,
         )
@@ -257,54 +265,66 @@ def show_segmentation(df, title):
 
 
 def show_recommendations(df, unit_name):
-    """Display commercial recommendations for a dataset."""
+    """Display model-based business hypotheses for review."""
 
-    st.subheader("Commercial recommendations")
+    st.subheader("Business hypotheses for review")
 
     if df.empty:
-        st.info("No records available for recommendations.")
+        st.info("No records available for this review.")
         return
 
     counts = df["customer_segment"].value_counts()
 
-    high_potential = counts.get("High potential", 0)
-    retention = counts.get("Retention opportunity", 0)
-    maintain = counts.get("Maintain relationship", 0)
-    low_priority = counts.get("Low priority", 0)
+    high_potential = counts.get("Predicted return / higher spend", 0)
+    retention = counts.get("Potential retention target", 0)
+    maintain = counts.get("Predicted return / lower spend", 0)
+    low_priority = counts.get("Predicted non-return / lower score", 0)
 
     col1, col2 = st.columns(2)
 
     with col1:
-        st.markdown("**High potential**")
+        st.markdown("**Predicted return / higher spend**")
         st.write(
-            f"{high_potential:,} {unit_name} are predicted to return "
-            "and have relatively high conditional spending."
+            f"{high_potential:,} {unit_name} are classified above the return "
+            "threshold and have relatively high predicted spend if they return."
         )
-        st.write("Suggested action: loyalty campaigns and upselling.")
+        st.write(
+            "Business hypothesis for review: assess whether loyalty or upsell "
+            "outreach is appropriate; its effect is not estimated."
+        )
 
-        st.markdown("**Retention opportunity**")
+        st.markdown("**Potential retention target**")
         st.write(
-            f"{retention:,} {unit_name} are predicted not to return "
-            "but have relatively high return probability compared with "
-            "other predicted non-returners."
+            f"{retention:,} {unit_name} are classified below the return "
+            "threshold but have relatively higher predicted return probability "
+            "than other predicted non-returners."
         )
-        st.write("Suggested action: personalized retention campaigns.")
+        st.write(
+            "Business hypothesis for review: consider testing retention "
+            "outreach; the model does not estimate whether it would change behaviour."
+        )
 
     with col2:
-        st.markdown("**Maintain relationship**")
+        st.markdown("**Predicted return / lower spend**")
         st.write(
-            f"{maintain:,} {unit_name} are predicted to return "
-            "but have relatively low conditional spending."
+            f"{maintain:,} {unit_name} are classified above the return "
+            "threshold and have relatively lower predicted spend if they return."
         )
-        st.write("Suggested action: cross-selling.")
+        st.write(
+            "Business hypothesis for review: assess whether cross-sell "
+            "outreach is appropriate; any effect on spend or return is unknown."
+        )
 
-        st.markdown("**Low priority**")
+        st.markdown("**Predicted non-return / lower score**")
         st.write(
-            f"{low_priority:,} {unit_name} are predicted not to return "
-            "and have relatively low return probability compared with "
-            "the retention-opportunity group."
+            f"{low_priority:,} {unit_name} are classified below the return "
+            "threshold and have relatively lower predicted return probability "
+            "than the potential-retention-target group."
         )
-        st.write("Suggested action: low-cost automated campaigns.")
+        st.write(
+            "Business review: assess whether low-cost outreach or no additional "
+            "action is appropriate; no intervention effect is estimated."
+        )
 
 
 # --------------------------------------------------
@@ -594,27 +614,27 @@ col1, col2, col3, col4 = st.columns(4)
 col1.metric("Purchases scored", f"{total_purchases:,}")
 
 col2.metric(
-    "Predicted return rate",
+    "Share classified as predicted return",
     f"{purchase_return_rate:.1%}",
 )
 
 col3.metric(
-    "Predicted not to return",
+    "Classified as predicted non-return",
     f"{purchase_not_returning:,}",
 )
 
 col4.metric(
-    "Sum of purchase-level expected spend",
+    "Sum of purchase-level predicted expected spend",
     f"€{purchase_expected_spend:,.2f}",
 )
 
 st.metric(
-    "Value-weighted spend (purchase level)",
+    "Value-weighted predicted spend (purchase level)",
     f"€{purchase_value_weighted:,.2f}",
-    help="Calibrated probability of returning x the regressor's spend-if-returning, summed over every purchase.",
+    help="Calibrated return probability x predicted spend if the customer returns, summed over every purchase.",
 )
 st.caption(
-    "Value-weighted spend = calibrated return probability x predicted spend if the customer returns (the spend model is applied "
+    "Value-weighted predicted spend = calibrated return probability x predicted spend if the customer returns (the spend model is applied "
     "to every purchase, also the predicted non-returners). It values customers by how likely and how large their "
     "return is, instead of the all-or-nothing decision used by the expected spend."
 )
@@ -672,27 +692,27 @@ else:
     )
 
     col2.metric(
-        "Predicted return rate",
+        "Share classified as predicted return",
         f"{customer_return_rate:.1%}",
     )
 
     col3.metric(
-        "Predicted not to return",
+        "Classified as predicted non-return",
         f"{customer_not_returning:,}",
     )
 
     col4.metric(
-        "Expected spend across customers",
+        "Predicted spend across customers",
         f"€{customer_expected_spend:,.2f}",
     )
 
     st.metric(
-        "Value-weighted spend (customers)",
+        "Value-weighted predicted spend (customers)",
         f"€{customer_results['value_weighted_spend'].sum():,.2f}",
         help="Calibrated return probability x spend-if-returning of each customer's latest purchase, summed.",
     )
     st.caption(
-        "Value-weighted spend = return probability x predicted spend if the customer returns, "
+        "Value-weighted predicted spend = return probability x predicted spend if the customer returns, "
         "summed over customers (latest purchase of each)."
     )
 
@@ -961,7 +981,7 @@ else:
                     )
                     col1.caption(
                         f"threshold {shown_t} -> "
-                        + ("WILL return" if latest_prediction["repeat_purchase_90d"] else "will NOT return")
+                        + ("model classifies as predicted return" if latest_prediction["repeat_purchase_90d"] else "model classifies as predicted non-return")
                         + (" (right at the threshold)" if shown_p == shown_t else "")
                     )
 
@@ -976,11 +996,11 @@ else:
                         )
 
                     col3.metric(
-                        "Expected spend",
+                        "Predicted expected spend",
                         f"€{latest_prediction['expected_spend_next_90d']:,.2f}",
                     )
 
-                    st.markdown("#### Why this prediction?")
+                    st.markdown("#### What influenced the model score?")
                     show_why_panel(purchase, latest_prediction.name, config)
                     st.markdown("#### Purchase history")
                     show_history_panel(purchase, latest_prediction.name, config)
@@ -1047,7 +1067,7 @@ else:
         st.divider()
         st.subheader("Top 10 customers")
 
-        VALUE_WEIGHTED = "Value-weighted spend (predicted)"
+        VALUE_WEIGHTED = "Value-weighted predicted spend"
         ranking_options = {
             VALUE_WEIGHTED: None,
             "Total historical spend": "total_historical_spend",
@@ -1071,13 +1091,13 @@ else:
                     "return_probability": "Return probability",
                     "calibrated_probability": "Calibrated probability",
                     "spend_if_returning": "Spend if returning",
-                    "value_weighted_spend": "Value-weighted spend",
-                    "repeat_purchase_90d": "Predicted to return",
+                    "value_weighted_spend": "Value-weighted predicted spend",
+                    "repeat_purchase_90d": "Model classifies as predicted return",
                 })
             )
             st.dataframe(top_customers, use_container_width=True, hide_index=True)
             st.caption(
-                "Value-weighted spend = return probability x predicted spend if the customer returns, from the "
+                "Value-weighted predicted spend = return probability x predicted spend if the customer returns, from the "
                 "customer's latest uploaded purchase. This ranking is a model prediction. A customer is predicted to return when the "
                 f"calibrated probability reaches the calibrated decision threshold ({calibrated_threshold(classifier):.1%})."
             )

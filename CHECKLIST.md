@@ -61,7 +61,7 @@ Legend: ✅ done · 🟡 started / partial · ⬜ not started
 - ✅ Expected spend evaluated for all hold-out customers (`python main.py evaluate`, `reports/EXPECTED_SPEND.md`): RMSE / MAE with non-returners = 0, four-case error split, total revenue, two baselines, version 2 for comparison, plus two checks (does the regressor underestimate big spenders? how do the returners with no real spend differ?); `tests/test_expected_spend.py`.
 - ✅ Calibration (`calibration` config, `python main.py calibration`, `reports/CALIBRATION.md`): reliability plot, Brier 0.1917 -> 0.1804 (isotonic); decision and submission stay on the raw probabilities, value-weighted spend uses the calibrated one.
 - ✅ Review fixes: redundant `discount_impact` dropped, cyclical month / weekday (`data.cyclical_dates`), saved bundle records the features of the refit pipeline.
-- ✅ Explanations in the client (top 3 reasons for the decision and the spend) and in the dashboard ("Why this prediction?" panel, value-weighted spend).
+- ✅ Explanations in the client (top 3 reasons for the decision and the spend) and in the dashboard ("What influenced the model score?" panel, value-weighted predicted spend).
 - 🟡 `reports/EXPLAINABILITY.md` — results and a DRAFT business interpretation; the team still has to decide what goes into the report and rewrite the interpretation.
 - ⬜ Open-ended section (makes the project stand out): commercial dashboard, full UI, error analysis, ablation, temporal stability, calibration, spend uncertainty, …
 

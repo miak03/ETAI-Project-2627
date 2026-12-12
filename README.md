@@ -46,7 +46,7 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/commands/predict.py` | `predict`: loads the saved models (never retrains) and writes the Kaggle submission and the spend predictions for `test.csv`. |
 | `src/commands/client.py` | `client`: for one new purchase, the probability and decision of a repeat purchase and the expected spend. |
 | `src/commands/dashboard.py` | `dashboard`: starts Streamlit on `app/dashboard.py`. |
-| `app/dashboard.py` | The commercial dashboard (Streamlit), with the "Why this prediction?" panel and the value-weighted spend. |
+| `app/dashboard.py` | The predictive dashboard (Streamlit), with model-score explanations, business hypotheses for review, and value-weighted predicted spend. |
 | `src/commands/explain.py`, `src/explain_report.py` | `explain`: SHAP plots, cases and cross-checks for both saved models, written to `reports/explain/`. |
 | `src/commands/experiment.py` | `experiment`: reproduces the classification-choice tables of `reports/CLASSIFICATION_CHOICE.md`. |
 | `src/explain.py` | SHAP on the model step of a saved pipeline (shared by `explain`, `client` and the dashboard): scales, groups, reasons in words. |
@@ -137,7 +137,7 @@ python main.py dashboard                        # commercial dashboard (needs th
 On Windows PowerShell the JSON example is `python main.py client --json '{\"customer_id\": 519184, \"Total Bruto\": 582.05}'`
 (or, in cmd, `--json "{\"customer_id\": 519184, \"Total Bruto\": 582.05}"`).
 
-Tests: `python -m pytest tests` (or `python -m tests.test_vote_selector`).
+Tests: `pytest -q` (or `python -m pytest tests`; the repository pytest configuration scopes discovery to `tests/`).
 
 Outputs:
 - `results/runs.csv` — the scoreboard: one row per assessed model (CV mean/std of the selection metric, untuned score, no-model floor, threshold, hold-out scores, tuned hyperparameters, per-fold scores).
@@ -147,7 +147,7 @@ Outputs:
 - `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return.
 
 The regression model is trained only on customers who actually returned, so `predict` and `client`
-apply it only to the purchases the classifier predicts will return (the others get an expected spend of 0).
+apply it only to purchases classified as predicted returns (the others get a predicted expected spend of 0).
 
 ## Purchase history in the client and the dashboard
 
@@ -185,7 +185,7 @@ How to read the plots:
 - **Groups**: strongly correlated features (rolling windows, prior_* statistics, ...) are summed into six groups defined in `config.yaml` (`explain.groups`, correlation evidence in `summary.md`). Correlated features share the credit, so inside a group read *"in our model the effect is carried by X"*, not *"X matters more than Y"*; compare groups, not single features.
 - **Cross-checks** (permutation importance on the hold-out, linear coefficients, LIME) are for comparison only.
 
-In `python main.py client` the three largest reasons for the decision (and, for a predicted returner, for the spend) are printed with the feature value, the direction and the size of the SHAP contribution. In the dashboard, the customer explorer has a "Why this prediction?" panel (top 5 reasons of the customer's latest purchase) and a **value-weighted spend** column: return probability x the regressor's spend prediction for every row (also the predicted non-returners), summed in the totals and available as a top-10 ranking. The official outputs (`predict`: Kaggle submission and `spend_predictions.csv`) are unchanged.
+In `python main.py client` the three largest reasons for the decision (and, for a predicted returner, for the spend) are printed with the feature value, the direction and the size of the SHAP contribution. In the dashboard, the customer explorer has a "What influenced the model score?" panel (top 5 contributions for the customer's latest purchase) and a **value-weighted predicted spend** column: return probability x the regressor's predicted spend for every row (also predicted non-returners), summed in the totals and available as a top-10 ranking. Dashboard segment labels describe model predictions, and suggested actions are business hypotheses for review. The dashboard states that it does not estimate campaign effectiveness or causal effects. The official outputs (`predict`: Kaggle submission and `spend_predictions.csv`) are unchanged.
 
 ## Assessment strategy
 
@@ -238,7 +238,7 @@ The dashboard ranks the scored customers (each once, latest uploaded purchase) b
 
 ## Calibration
 
-The random forest is over-confident in the middle of the range (scored 0.65 -> 51% return on the hold-out; Brier 0.1917). `calibration.method` (`isotonic`, `sigmoid` or `null`) stores a `CalibratedClassifierCV`-based calibrator, fitted on the date-gap out-of-fold probabilities of the training part, next to the classifier (hold-out Brier 0.1804 with isotonic). Because it is monotone, calibration does not improve CV F1, so the **decision threshold and the Kaggle submission keep using the raw probabilities**. The calibrated probability feeds the dashboard's value-weighted spend and is shown by `client` and the dashboard, always next to the **calibrated threshold** (the calibrator applied to the raw threshold, stored in the model bundle): "probability 49% (threshold 48%) -> WILL return" is then the same decision as the raw comparison. Isotonic is a step function, so a tiny slope inside the steps (`ProbabilityCalibrator.TIE_BREAK`, 0.01 percentage points at most) keeps the order of the raw probabilities and the comparison exact for every row. Details, reliability plot and before/after numbers: `reports/CALIBRATION.md`; reproduce with `python main.py calibration`.
+The random forest is over-confident in the middle of the range (scored 0.65 -> 51% return on the hold-out; Brier 0.1917). `calibration.method` (`isotonic`, `sigmoid` or `null`) stores a `CalibratedClassifierCV`-based calibrator, fitted on the date-gap out-of-fold probabilities of the training part, next to the classifier (hold-out Brier 0.1804 with isotonic). Because it is monotone, calibration does not improve CV F1, so the **decision threshold and the Kaggle submission keep using the raw probabilities**. The calibrated probability feeds the dashboard's value-weighted predicted spend and is shown by `client` and the dashboard, always next to the **calibrated threshold** (the calibrator applied to the raw threshold, stored in the model bundle): a probability of 49% against a calibrated threshold of 48% is classified as a predicted return, matching the raw comparison. Isotonic is a step function, so a tiny slope inside the steps (`ProbabilityCalibrator.TIE_BREAK`, 0.01 percentage points at most) keeps the order of the raw probabilities and the comparison exact for every row. Details, reliability plot and before/after numbers: `reports/CALIBRATION.md`; reproduce with `python main.py calibration`.
 
 The engineered copy `discount_impact` (= `Total Desc_ Global` + `Total Desc_ Linha`, Spearman 0.996 with the raw `Total Desc_ Linha`) is dropped through `data.drop_after_features`; the raw columns carry the same information.
 
