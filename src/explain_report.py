@@ -26,6 +26,8 @@ KEY_COLUMNS = ["prior_purchase_count", "purchase_count_365d", "spend_365d", "pri
 UNIT = {PROBABILITY: "probability (a SHAP value of 0.05 = 5 percentage points)",
         LOG_ODDS: "log-odds (exp = odds multiplier)",
         LOG_SPEND: "log1p(spend) (exp = factor on 1 + spend)", "EUR": "EUR"}
+LIME_SEEDS = (0, 1, 2)     # the stability check
+LIME_TRUST = 0.3           # below this fidelity (R2) a LIME explanation is not to be trusted
 
 
 def _save(fig, path: Path) -> str:
@@ -285,8 +287,13 @@ def coefficient_table(explainer: ModelExplainer, ex: Explained):
     return table.sort_values("mean_abs_shap", ascending=False)
 
 
-def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.ndarray, regression: bool, samples: int, seed: int) -> list:
-    """Top-5 LIME (index, weight) per row, in the model-input space."""
+def lime_explain(explainer: ModelExplainer, background_Z: np.ndarray, z: np.ndarray, regression: bool, samples: int, seed: int) -> dict:
+    """LIME for one row in the model-input space: the top-5 (index, weight) pairs and how far to trust them.
+
+    `fidelity` is LIME's own score (explanation.score): the weighted R2 of its local linear surrogate on the perturbed rows. `local_pred` is what that
+    surrogate predicts for the row, `model_pred` what the model predicts (classifier: probability of returning; regressor: its output scale).
+    A new LIME explainer is built for every row, so the result depends only on the row and the seed, not on which rows were explained before.
+    """
     lime = LimeTabularExplainer(background_Z, feature_names=explainer.names, mode="regression" if regression else "classification",
                                 discretize_continuous=True, random_state=seed)
     if regression:
@@ -294,15 +301,21 @@ def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.nda
     else:
         positive = positive_class_index(explainer.model)
         def fn(Z):
-            proba = explainer.model.predict_proba(Z)
-            p1 = proba[:, positive]
+            p1 = explainer.model.predict_proba(Z)[:, positive]
             return np.column_stack([1 - p1, p1])
-    out = []
-    for z in Z_rows:
-        e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
-        # label 1: the positive class, or (regression) the prediction itself; LIME stores a sign-flipped copy under 0
-        out.append(sorted(e.local_exp[1], key=lambda t: -abs(t[1]))[:5])
-    return out
+    e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
+    row = np.asarray(z)[None, :]
+    # label 1: the positive class, or (regression) the prediction itself; LIME stores a sign-flipped copy under 0
+    return {"top": sorted(e.local_exp[1], key=lambda t: -abs(t[1]))[:5], "fidelity": float(e.score), "local_pred": float(np.ravel(e.local_pred)[0]),
+            "model_pred": float(fn(row)[0] if regression else fn(row)[0, 1])}
+
+
+def lime_stability(explainer: ModelExplainer, background_Z: np.ndarray, z: np.ndarray, regression: bool, samples: int) -> dict:
+    """The three largest LIME features of one row with each seed of LIME_SEEDS, and whether they stay the same."""
+    top = [[explainer.names[j] for j, _ in lime_explain(explainer, background_Z, z, regression, samples, seed)["top"][:3]] for seed in LIME_SEEDS]
+    return {**{f"seed {seed}": ", ".join(names) for seed, names in zip(LIME_SEEDS, top)},
+            "same three features": "yes" if len({frozenset(t) for t in top}) == 1 else "no",
+            "same order": "yes" if len({tuple(t) for t in top}) == 1 else "no"}
 
 
 def lime_comparison(ex: Explained, rows: list, lime: list) -> list:
@@ -544,23 +557,39 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
 
     print("Cross-checks: LIME ...", flush=True)
     md += ["\n### LIME vs SHAP on the same cases (comparison only)\n",
-           "LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method.\n"]
-    lime_summary = []
-    jobs = [("classifier", clf_explainer, clf_ex, [i for i, _ in clf_cases], False, clf_explainer.explain(background_rows(config, "classification", 1000, seed))),
-            ("classifier hold-out", cls_refit_explainer, h_cls, [i for i, _ in hold_rows], False, cls_refit_explainer.explain(cls_bg, check_additivity=False)),
-            ("regressor", reg_explainer, reg_ex, [i for k, e, i, _ in reg_rows if e is reg_ex], True, reg_explainer.explain(background_rows(config, "regression", 1000, seed))),
-            ("regressor hold-out", reg_refit_explainer, h_reg, [i for k, e, i, _ in reg_rows if e is h_reg], True, reg_refit_explainer.explain(reg_bg))]
+           "LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method. For the classifier LIME "
+           "works on the **probability** scale (SHAP on log-odds), for the regressor on the scale of its output.\n",
+           f"**Fidelity** is LIME's own score: the R2 of its local linear model on the perturbed rows. **Below about {LIME_TRUST} the LIME explanation "
+           "should not be trusted for that case**: the straight line it fits does not describe the model there. `LIME local prediction` against "
+           "`model output` is the second check: how well that line reproduces the case itself.\n"]
+    trust, compare_rows, stability_rows = [], [], []
+    jobs = [("classifier", clf_explainer, clf_ex, clf_cases, False, clf_explainer.explain(background_rows(config, "classification", 1000, seed))),
+            ("classifier hold-out", cls_refit_explainer, h_cls, hold_rows, False, cls_refit_explainer.explain(cls_bg, check_additivity=False)),
+            ("regressor", reg_explainer, reg_ex, [(i, n) for k, e, i, n in reg_rows if e is reg_ex], True, reg_explainer.explain(background_rows(config, "regression", 1000, seed))),
+            ("regressor hold-out", reg_refit_explainer, h_reg, [(i, n) for k, e, i, n in reg_rows if e is h_reg], True, reg_refit_explainer.explain(reg_bg))]
     for label, explainer, ex, rows, is_reg, bg in jobs:
         if not rows:
             continue
-        lime = lime_top(explainer, bg.model_Z, ex.model_Z[rows], is_reg, cfg["lime_samples"], seed)
-        for i, c in zip(rows, lime_comparison(ex, rows, lime)):
-            lime_summary.append({"model": label, "row": i, **c})
-    lt = pd.DataFrame(lime_summary)
-    if len(lt):
+        results = [lime_explain(explainer, bg.model_Z, ex.model_Z[i], is_reg, cfg["lime_samples"], seed) for i, _ in rows]
+        comparisons = lime_comparison(ex, [i for i, _ in rows], [r["top"] for r in results])
+        for (i, name), r, c in zip(rows, results, comparisons):
+            case = {"model": label, "case": name.removesuffix(".png"), "row": i}
+            trust.append({**case, "model output": r["model_pred"], "LIME local prediction": r["local_pred"], "fidelity R2": r["fidelity"],
+                          f"trust (R2 >= {LIME_TRUST})": "yes" if r["fidelity"] >= LIME_TRUST else "NO"})
+            compare_rows.append({**case, **c})
+            stability_rows.append({**case, **lime_stability(explainer, bg.model_Z, ex.model_Z[i], is_reg, cfg["lime_samples"])})
+    if compare_rows:
+        lt = pd.DataFrame(compare_rows)
         view = lt.assign(shap_top5=lt.shap.map(", ".join), lime_top5=lt.lime.map(", ".join),
                          only_in_shap=lt.only_shap.map(", ".join), only_in_lime=lt.only_lime.map(", ".join))
-        md += [_md_table(view[["model", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
+        tt, st = pd.DataFrame(trust), pd.DataFrame(stability_rows)
+        md += ["\n**Fidelity: how far to trust each LIME explanation**\n", _md_table(tt, "{:.3f}"),
+               f"\n{int((tt['fidelity R2'] >= LIME_TRUST).sum())} of {len(tt)} cases reach a fidelity of {LIME_TRUST}.",
+               f"\n**Stability: top 3 LIME features with seeds {', '.join(map(str, LIME_SEEDS))}**\n", _md_table(st),
+               f"\nSame three features with all seeds in {int((st['same three features'] == 'yes').sum())} of {len(st)} cases, "
+               f"in the same order in {int((st['same order'] == 'yes').sum())}.",
+               "\n**Agreement with SHAP**\n",
+               _md_table(view[["model", "case", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
                f"\nMean overlap of the top 5: {lt.overlap.mean():.1f} / 5; mean number of the SHAP top 5 found by LIME with the same sign: {lt.sign_agree.mean():.1f} / 5."]
 
     (out / "shap_diagnostics.json").write_text(
