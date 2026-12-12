@@ -121,8 +121,9 @@ class MeanEnsemble(ClassifierMixin, BaseEstimator):
     `members` is a list of (name, pipeline). Each member keeps its own preprocessing (e.g. ordinal encoding for
     the trees), feature selection, customer weighting and tuned hyperparameters; `fit` refits every member on
     the same rows, `predict_proba` averages them row by row (each test row on its own, never across rows).
-    We tested it in notebooks/combining_models.ipynb: the mean of four tuned models beat the single logistic
-    regression in the folds, the backtest and the hold-out; rank averaging and stacking were no better.
+    We tested it in notebooks/combining_models.ipynb: the mean of four tuned models was slightly ahead of the single
+    logistic regression; rank averaging and stacking were no better. The later fair comparison found no significant F1 gain, so it is
+    not adopted (reports/ENSEMBLE_CHECK.md).
     """
 
     def __init__(self, members):

@@ -1,5 +1,7 @@
 # The regressor predicts too little: cause, four corrections, decision
 
+*Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
+
 Reproduce: `python reports/experiments/regressor_bias.py` (tunes the five regressors twice, about 10 minutes; full output in `reports/experiments/regressor_bias_output.txt`).
 Every correction factor is estimated **only on out-of-fold predictions of the date-gap CV folds** (training part); the hold-out is used only to report. Each CV fold is scored with a factor
 estimated on the *other* folds, so no fold corrects itself. Every correction is applied to **every** regression candidate during model selection.

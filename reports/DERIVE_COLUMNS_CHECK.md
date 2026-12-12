@@ -1,5 +1,7 @@
 # Check of `derive_columns` (recovering missing values from identities of the same row)
 
+*Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
+
 Reproduce: `python reports/experiments/make_config.py derive_on`, `... derive_off "data.derive_columns=[]"`, `python main.py train --config reports/_work/<name>/config.yaml`
 for both, then `python reports/experiments/derive_check.py` (its output is saved in `reports/experiments/derive_check_output.txt`). The two runs used temporary configs that write
 to `reports/_work/`; the deployed `models/` and `results/` were not touched. Everything except `derive_columns` is identical (same seeds, same date-gap folds, same tuning, automatic model choice).

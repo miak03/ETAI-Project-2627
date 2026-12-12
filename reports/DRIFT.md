@@ -1,7 +1,7 @@
 # Drift alarm: how different is test.csv from the training data?
 
 Reproduce: `python main.py predict` prints the alarm; `python reports/experiments/drift_check.py [config]` gives the full tables (output: `reports/experiments/drift_check_output.txt`). Code: `src/drift.py`.
-The numbers below come from a classifier trained with the config of the review round in a temporary folder (`reports/_work/final/`: logistic regression, 27 features kept; the alarm list is `drift.alarm_features` of the current `config.yaml`); the deployed `models/` were not changed.
+The numbers below are those of the deployed classifier (logistic regression, 27 features kept; the alarm list is `drift.alarm_features` of `config.yaml`).
 
 ## What is measured
 

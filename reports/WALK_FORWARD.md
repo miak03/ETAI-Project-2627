@@ -1,5 +1,7 @@
 # Walk-forward retraining (week 12, section 3)
 
+*Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
+
 Reproduce: `python reports/experiments/label_reconstruction.py`, `python reports/experiments/walk_forward_eval.py`, `python reports/experiments/walk_forward_context.py`
 (outputs saved next to the scripts in `reports/experiments/`). The code is in `src/walk_forward.py`. It is **not used: no significant gain for the tuned model** (sections 5 and 6).
 `config.yaml` defaults, `models/`, `results/ATI_Group_17_Version14.csv` and `results/spend_predictions.csv` were not changed.

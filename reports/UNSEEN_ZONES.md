@@ -1,5 +1,7 @@
 # Unseen commercial zones
 
+*Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
+
 Check made with `python reports/experiments/unseen_zones.py` (deployed models in `models/`, SHAP on the 986 Kaggle test purchases, background = 200 random
 training rows, the same explanation as `reports/EXPLAINABILITY.md`).
 

@@ -65,10 +65,12 @@ def run(args, config: dict) -> None:
         cfg = config.get("explain", {})
         reg_explainer = ModelExplainer(regressor, background_rows(config, "regression", cfg.get("background_size", 200), cfg.get("seed", 42)))
     reg_ex = reg_explainer.explain(X) if pred[target].any() else None
-    for i, ((_, row), (_, raw)) in enumerate(zip(pred.iterrows(), purchases.iterrows())):
-        history = raw.get("prior_purchase_count")
-        kind = "new customer" if pd.isna(history) or history == 0 else f"returning customer, {int(history)} earlier purchases"
-        purchase_id, customer = raw.get(config["data"]["id_column"]), raw.get("customer_id")
+    for i, (_, row) in enumerate(pred.iterrows()):
+        cleaned = cleaned_rows.iloc[i]       # text in a numeric column ("?") is already a missing value here
+        history = cleaned.get("prior_purchase_count")
+        kind = ("number of earlier purchases not given" if pd.isna(history)
+                else "new customer" if history == 0 else f"returning customer, {int(history)} earlier purchases")
+        purchase_id, customer = cleaned.get(config["data"]["id_column"]), cleaned.get("customer_id")
         label = lambda v: "unknown" if pd.isna(v) else int(v)
         print(f"\nPurchase {label(purchase_id)} (customer {label(customer)}, {kind})")
         verdict = "WILL return" if row[target] else "will NOT return"

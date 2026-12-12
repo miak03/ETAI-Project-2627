@@ -1,7 +1,7 @@
 # Review round: fixes and what they did to the model
 
 Every fix that can change the model was measured before and after on the date-gap folds (deployed settings, the threshold from out-of-fold probabilities only), with the hold-out reported next to it and a paired test on the per-fold scores.
-The rule: adopt a fix if it is **not worse beyond noise** (paired p >= 0.05 or better), otherwise keep the old behaviour and say why. The deployed models in `models/` were not retrained (the user retrains once at the end); the measurements use temporary configs and models under `reports/_work/`.
+The rule: adopt a fix if it is **not worse beyond noise** (paired p >= 0.05 or better), otherwise keep the old behaviour and say why. The measurements use temporary configs and models under `reports/_work/`. (Since then the models were retrained once with all adopted fixes: these are the saved models behind the final submission, Kaggle 0.812.)
 The scripts and their raw output are in `reports/experiments/` (`fix_check.py`, `class_weight_check.py`, `ensemble_check.py`, `config_usage.py`).
 
 | | Fix | Adopted? | Before -> after (CV on the date-gap folds, hold-out) |
@@ -73,5 +73,5 @@ kept and commented. No key was removed.
 | Hold-out RMSE / MAE / R² | 2,320 / 1,224 / 0.499 | 2,327 / 1,241 / 0.496 (unified run); 2,320 / 1,224 / 0.499 after H1 |
 
 So the net effect on the hold-out is a classifier F1 about 0.008 lower (inside the noise of a 1,298-row hold-out, and CV F1 is the same) with a simpler model, and an unchanged regressor (the ridge, which the unified preprocessing lets win, matches the old linear regression on the hold-out and beats it in CV).
-The retrained bundles also carry the new blocks: conformal quantiles and revenue-simulation inputs (regressor), drift reference and calibrator (classifier). **Retrain once with `python main.py --retrain`, then run `python main.py evaluate`, `explain` and `calibration` to refresh the reports**; until then the saved models predate the changed inputs
-(the dashboard, the client and `predict` need the retrained models, and the tests that use the saved models skip themselves).
+The retrained bundles also carry the new blocks: conformal quantiles and revenue-simulation inputs (regressor), drift reference and calibrator (classifier).
+**Status: the retrain has been done.** The saved models in `models/` are the "After" column with the regressor of H1, and `evaluate`, `explain` and `calibration` have been rerun on them.

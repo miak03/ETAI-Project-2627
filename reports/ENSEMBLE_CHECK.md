@@ -1,5 +1,7 @@
 # Ensemble or single model? A fair check
 
+*Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
+
 Reproduce: `python reports/experiments/ensemble_check.py run single`, `... run ensemble`, `... analyse` (output: `reports/experiments/ensemble_check_output.txt`) and
 `python reports/experiments/ensemble_shap_feasibility.py` (output: `reports/experiments/ensemble_shap_feasibility_output.txt`).
 Both runs call the real `train` function with temporary configs (outputs in `reports/_work/`, git-ignored); `config.yaml`, `models/`, `results/ATI_Group_17_Version14.csv` and
