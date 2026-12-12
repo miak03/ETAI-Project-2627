@@ -348,6 +348,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
           "refit on the deployment training population (including holdout IDs). Holdout-error explanations "
           "use separate pipelines refit only on the eligible training part, so their performance is out-of-sample.\n"]
 
+    diagnostics = {"classifier": {}, "regressor": {}}     # additivity checks: written to reports/explain/, never into the saved models
     print("Explaining test.csv with both models ...", flush=True)
     clf_ex, reg_ex = clf_explainer.explain(X), reg_explainer.explain(X)
     prob = to_probability(clf_ex.output, clf_ex.scale).astype(float)
@@ -360,7 +361,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
             f"on the {ex.scale} scale (tolerance {ex.reconstruction['tolerance']:.2g})."
         )
 
-    classifier.setdefault("shap_diagnostics", {})["deployment"] = {
+    diagnostics["classifier"]["deployment"] = {
         "task": "classification",
         "population": "test.csv",
         "model_role": "final deployment pipeline",
@@ -368,7 +369,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         "background_seed": seed,
         **clf_ex.reconstruction,
     }
-    regressor.setdefault("shap_diagnostics", {})["deployment"] = {
+    diagnostics["regressor"]["deployment"] = {
         "task": "regression",
         "population": "test.csv",
         "model_role": "final deployment pipeline",
@@ -466,7 +467,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     high = returners[np.argmax(spend_all[returners])]
     h_reg = reg_refit_explainer.explain(reg_ctx["X_holdout"])
     h_spend = np.expm1(h_reg.output) if h_reg.scale == LOG_SPEND else h_reg.output
-    classifier["shap_diagnostics"]["holdout_evaluation"] = {
+    diagnostics["classifier"]["holdout_evaluation"] = {
         "task": "classification",
         "population": "classification holdout",
         "model_role": "pipeline refit on eligible training rows only",
@@ -474,7 +475,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         "background_seed": seed,
         **h_cls.reconstruction,
     }
-    regressor["shap_diagnostics"]["holdout_evaluation"] = {
+    diagnostics["regressor"]["holdout_evaluation"] = {
         "task": "regression",
         "population": "regression holdout",
         "model_role": "pipeline refit on eligible training rows only",
@@ -562,18 +563,14 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         md += [_md_table(view[["model", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
                f"\nMean overlap of the top 5: {lt.overlap.mean():.1f} / 5; mean number of the SHAP top 5 found by LIME with the same sign: {lt.sign_agree.mean():.1f} / 5."]
 
-    all_diagnostics = {
-        "classifier": classifier["shap_diagnostics"],
-        "regressor": regressor["shap_diagnostics"],
-    }
     (out / "shap_diagnostics.json").write_text(
-        json.dumps(all_diagnostics, indent=2, sort_keys=True),
+        json.dumps(diagnostics, indent=2, sort_keys=True),
         encoding="utf-8",
     )
     diagnostic_rows = []
-    for bundle_name, groups in all_diagnostics.items():
-        for population, diagnostics in groups.items():
-            diagnostic_rows.append({"bundle": bundle_name, "population": population, **diagnostics})
+    for bundle_name, populations in diagnostics.items():
+        for population, checks in populations.items():
+            diagnostic_rows.append({"bundle": bundle_name, "population": population, **checks})
     pd.DataFrame(diagnostic_rows).to_csv(out / "shap_diagnostics.csv", index=False)
 
     path = out / "summary.md"
