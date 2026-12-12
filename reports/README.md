@@ -14,6 +14,7 @@ The project README (`../README.md`) has the summary. Reports marked *earlier rou
 | Report | Question it answers |
 |---|---|
 | [FIXES_ROUND.md](FIXES_ROUND.md) | What did the last review round change, and why are logistic and linear regression the final models? |
+| [LR_VS_RF.md](LR_VS_RF.md) | Should the classifier be the random forest instead of logistic regression? (no: no significant gain) |
 | [ENSEMBLE_CHECK.md](ENSEMBLE_CHECK.md) | Is an average of four classifiers better than one? (no significant gain) |
 | [CLASSIFICATION_CHOICE.md](CLASSIFICATION_CHOICE.md) | How was the classifier chosen before the review round? (historical) |
 | [REGRESSOR_BIAS.md](REGRESSOR_BIAS.md) | Why does the spend model predict low, and should it be corrected? |
