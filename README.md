@@ -183,7 +183,7 @@ Outputs:
 - `results/run_<id>.txt` — the full report of each run (cleaning, splits, per-fold tables, tuning, confusion matrix, feature selection, threshold, hold-out, customer view).
 - `models/classifier.joblib`, `models/regressor.joblib` — the trained models with their threshold / log-target setting.
 - `results/ATI_Group_17_VersionNN.csv` — the Kaggle submission (`ID`, `repeat_purchase_90d`), next free version number.
-- `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return.
+- `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return, with the 80% range and three reasons (see "Predicting for new customers").
 
 The regression model is trained only on customers who actually returned, so `predict` and `client`
 apply it only to purchases classified as predicted returns (the others get a predicted expected spend of 0).
@@ -354,10 +354,12 @@ Following the Week 10 class, we made the numeric imputer a setting (`preprocessi
 
 | You want | Command | What comes out |
 |---|---|---|
-| the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: spend and the 80% range `spend_lower` / `spend_upper`), and the drift table in the terminal |
+| the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: spend, the 80% range `spend_lower` / `spend_upper` and `reason_1` to `reason_3`), and the drift table in the terminal |
 | one purchase of `test.csv` | `python main.py client --id 10000006` | probability, decision, spend with its 80% range, purchase history and main reasons, printed |
 | your own purchase(s) | `python main.py client --file new_purchase.csv` or `--json '{...}'` (quoting: see above) | the same, for each row |
 | a whole file, on screen | `python main.py dashboard`, then upload the CSV | predictions for every row, segment overview, ranked list for action, drift check and CSV downloads |
+
+`reason_1`, `reason_2` and `reason_3` in `spend_predictions.csv` are the three largest SHAP contributions of the classifier for that purchase, largest first, written as for example `purchase_count_365d (+0.12 log-odds)`: a positive number raised the score of returning and a negative one lowered it (`exp` of it multiplies the odds). They describe what the model used, not what causes a customer to return. The Kaggle submission keeps exactly the two columns `ID` and `repeat_purchase_90d`.
 
 To run `predict` on another file, copy `config.yaml`, point `data.test_path` and `output.spend_predictions` of the copy to your files and run `python main.py predict --config <copy>`. Use `predict` for this, not `python main.py` alone, which would retrain because the `data` section changed.
 

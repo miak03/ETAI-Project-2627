@@ -462,6 +462,13 @@ def reason_text(r: dict, scale: str, task: str) -> str:
     return f"{r['feature']} = {r['value']}: {'raises' if up else 'lowers'} the log-odds by {abs(r['shap']):.2f} (odds x{np.exp(r['shap']):.2f})"
 
 
+def reason_columns(ex: Explained, n: int = 3) -> pd.DataFrame:
+    """reason_1 .. reason_n per row: the n largest SHAP contributions, e.g. 'purchase_count_365d (+0.12 log-odds)'."""
+    unit = LOG_ODDS if ex.scale == LOG_ODDS else ex.scale
+    return pd.DataFrame([[f"{r['feature']} ({r['shap']:+.2f} {unit})" for r in reasons(ex, i, n)] for i in range(len(ex.values))],
+                        columns=[f"reason_{k}" for k in range(1, n + 1)])
+
+
 def sentence(ex: Explained, i: int, task: str, n: int = 2) -> str:
     """One sentence on the strongest reasons for row i."""
     parts = reasons(ex, i, n)

@@ -6,10 +6,13 @@ predict: batch prediction for test.csv with the saved models (run `train` first;
 Writes:
   - results/<prefix>_VersionNN.csv     the Kaggle submission (ID, repeat_purchase_90d), next free version
   - output.spend_predictions           ID, repeat_purchase_90d, spend_next_90d for the predicted returners, and (saved regressor with a conformal block)
-                                       spend_lower / spend_upper: the conformal interval (config conformal.level, 80%) of that spend
+                                       spend_lower / spend_upper: the conformal interval (config conformal.level, 80%) of that spend,
+                                       reason_1 .. reason_3: the three largest SHAP contributions of the classifier for that purchase
+                                       (not written when the classifier is an ensemble). None of these extra columns goes into the submission.
 """
 from src.data import load_data
 from src.drift import alarm_list, drift_lines
+from src.explain import ModelExplainer, background_rows, reason_columns
 from src.predict import load_models, model_inputs, predict_purchases, spend_intervals
 from src.results import next_submission_path
 
@@ -34,6 +37,13 @@ def run(args, config: dict) -> None:
     if lower is not None:
         returners["spend_lower"], returners["spend_upper"] = lower[returners.index], upper[returners.index]     # the interval is for the spend file only,
         columns += ["spend_lower", "spend_upper"]                                                               # never for the Kaggle submission
+    if len(returners) and classifier["model"] != "ensemble":     # SHAP needs one model; again the spend file only
+        cfg = config.get("explain", {})
+        explainer = ModelExplainer(classifier, background_rows(config, "classification", cfg.get("background_size", 200), cfg.get("seed", 42)))
+        why = reason_columns(explainer.explain(model_inputs(test, config)[1].iloc[returners.index]))
+        for column in why.columns:
+            returners[column] = why[column].to_numpy()
+            columns.append(column)
     returners[columns].to_csv(output["spend_predictions"], index=False)
 
     print(f"classifier: {classifier['model']} (threshold {classifier['threshold']:.4f}, trained {classifier['trained_at']})")
