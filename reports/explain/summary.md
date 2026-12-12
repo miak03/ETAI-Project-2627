@@ -295,23 +295,23 @@ Classifier: F1 at the saved threshold; regressor: RMSE in EUR. Importance = scor
 
 **classification**: Spearman rank agreement between mean |SHAP| and permutation importance = **0.53** with the F1 importance and **0.68** with the ROC-AUC importance (threshold-free companion) (26 features).
 
-| feature | mean_abs_shap | perm_importance | perm_std | perm_auc | shap_rank | perm_rank | rank_gap | perm_auc_rank |
-|---|---|---|---|---|---|---|---|---|
-| purchase_count_365d | 0.8433 | 0.0283 | 0.0063 | 0.0817 | 1 | 1 | 0 | 1 |
-| prior_purchase_count | 0.5311 | 0.0065 | 0.0056 | 0.0376 | 2 | 6 | 4 | 2 |
-| purchase_count_90d | 0.3976 | 0.0099 | 0.0042 | 0.0230 | 3 | 4 | 1 | 3 |
-| customer_since_year | 0.2486 | -0.0009 | 0.0051 | -0.0034 | 4 | 21 | 17 | 26 |
-| prior_total_spend | 0.2364 | 0.0131 | 0.0052 | 0.0103 | 5 | 3 | -2 | 5 |
-| spend_90d | 0.2163 | 0.0078 | 0.0042 | 0.0091 | 6 | 5 | -1 | 6 |
-| spend_365d | 0.2045 | 0.0003 | 0.0043 | 0.0073 | 7 | 14 | 7 | 8 |
-| Total Desc_ Linha | 0.2040 | 0.0165 | 0.0035 | 0.0224 | 8 | 2 | -6 | 4 |
-| prior_max_purchase_value | 0.1572 | 0.0015 | 0.0036 | 0.0024 | 9 | 10 | 1 | 10 |
-| spend_30d | 0.1336 | -0.0012 | 0.0040 | 0.0035 | 10 | 22 | 12 | 9 |
-| cost_ratio | 0.1059 | 0.0053 | 0.0022 | 0.0087 | 11 | 7 | -4 | 7 |
-| purchase_month_cos | 0.1014 | 0.0008 | 0.0024 | 0.0008 | 12 | 12 | 0 | 18 |
-| spend_180d | 0.0889 | 0.0005 | 0.0030 | 0.0008 | 13 | 13 | 0 | 17 |
-| spend_momentum | 0.0856 | -0.0001 | 0.0020 | 0.0003 | 14 | 17 | 3 | 19 |
-| purchase_frequency | 0.0834 | -0.0013 | 0.0021 | 0.0018 | 15 | 24 | 9 | 13 |
+| feature | mean_abs_shap | perm_importance | perm_std | perm_auc | perm_auc_std | shap_rank | perm_rank | rank_gap | perm_auc_rank |
+|---|---|---|---|---|---|---|---|---|---|
+| purchase_count_365d | 0.8433 | 0.0283 | 0.0063 | 0.0817 | 0.0084 | 1 | 1 | 0 | 1 |
+| prior_purchase_count | 0.5311 | 0.0065 | 0.0056 | 0.0376 | 0.0064 | 2 | 6 | 4 | 2 |
+| purchase_count_90d | 0.3976 | 0.0099 | 0.0042 | 0.0230 | 0.0038 | 3 | 4 | 1 | 3 |
+| customer_since_year | 0.2486 | -0.0009 | 0.0051 | -0.0034 | 0.0039 | 4 | 21 | 17 | 26 |
+| prior_total_spend | 0.2364 | 0.0131 | 0.0052 | 0.0103 | 0.0028 | 5 | 3 | -2 | 5 |
+| spend_90d | 0.2163 | 0.0078 | 0.0042 | 0.0091 | 0.0023 | 6 | 5 | -1 | 6 |
+| spend_365d | 0.2045 | 0.0003 | 0.0043 | 0.0073 | 0.0032 | 7 | 14 | 7 | 8 |
+| Total Desc_ Linha | 0.2040 | 0.0165 | 0.0035 | 0.0224 | 0.0029 | 8 | 2 | -6 | 4 |
+| prior_max_purchase_value | 0.1572 | 0.0015 | 0.0036 | 0.0024 | 0.0016 | 9 | 10 | 1 | 10 |
+| spend_30d | 0.1336 | -0.0012 | 0.0040 | 0.0035 | 0.0024 | 10 | 22 | 12 | 9 |
+| cost_ratio | 0.1059 | 0.0053 | 0.0022 | 0.0087 | 0.0009 | 11 | 7 | -4 | 7 |
+| purchase_month_cos | 0.1014 | 0.0008 | 0.0024 | 0.0008 | 0.0013 | 12 | 12 | 0 | 18 |
+| spend_180d | 0.0889 | 0.0005 | 0.0030 | 0.0008 | 0.0012 | 13 | 13 | 0 | 17 |
+| spend_momentum | 0.0856 | -0.0001 | 0.0020 | 0.0003 | 0.0011 | 14 | 17 | 3 | 19 |
+| purchase_frequency | 0.0834 | -0.0013 | 0.0021 | 0.0018 | 0.0012 | 15 | 24 | 9 | 13 |
 
 Largest rank disagreements (permutation rank - SHAP rank):
 
@@ -322,6 +322,8 @@ Largest rank disagreements (permutation rank - SHAP rank):
 | spend_30d | 10 | 22 | 12 | -0.0012 |
 | recency_ratio | 22 | 11 | -11 | 0.0009 |
 | avg_recent_order_value | 16 | 26 | 10 | -0.0033 |
+
+![rankings_classifier](rankings_classifier.png)
 
 **regression**: Spearman rank agreement between mean |SHAP| and permutation importance = **0.57** (13 features).
 
@@ -350,6 +352,8 @@ Largest rank disagreements (permutation rank - SHAP rank):
 | prior_mean_purchase_value | 5 | 2 | -3 | 241.2456 |
 | prior_std_purchase_value | 6 | 3 | -3 | 228.8877 |
 | spend_90d | 7 | 4 | -3 | 215.6391 |
+
+![rankings_regressor](rankings_regressor.png)
 
 ### Linear regression: coefficients vs SHAP (saved regressor)
 
@@ -406,22 +410,73 @@ Rank agreement coefficient-based vs SHAP: Spearman 0.95; the sign of every coeff
 
 ### LIME vs SHAP on the same cases (comparison only)
 
-LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method.
+LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method. For the classifier LIME works on the **probability** scale (SHAP on log-odds), for the regressor on the scale of its output.
 
-| model | row | overlap | sign_agree | shap_top5 | lime_top5 | only_in_shap | only_in_lime |
+**Fidelity** is LIME's own score: the R2 of its local linear model on the perturbed rows. **Below about 0.3 the LIME explanation should not be trusted for that case**: the straight line it fits does not describe the model there. `LIME local prediction` against `model output` is the second check: how well that line reproduces the case itself.
+
+
+**Fidelity: how far to trust each LIME explanation**
+
+| model | case | row | model output | LIME local prediction | fidelity R2 | trust (R2 >= 0.3) |
+|---|---|---|---|---|---|---|
+| classifier | clf_case_loyal | 975 | 1.000 | 1.425 | 0.635 | yes |
+| classifier | clf_case_occasional | 120 | 0.203 | 0.344 | 0.108 | NO |
+| classifier | clf_case_new | 959 | 0.115 | 0.225 | 0.267 | NO |
+| classifier | clf_case_borderline | 649 | 0.357 | 0.446 | 0.073 | NO |
+| classifier | clf_case_retention | 875 | 0.349 | 0.322 | 0.248 | NO |
+| classifier | clf_case_high_spender_no_return | 891 | 0.308 | 0.412 | 0.117 | NO |
+| classifier | clf_case_same_customer_1 | 69 | 0.840 | 0.699 | 0.070 | NO |
+| classifier | clf_case_same_customer_2 | 10 | 0.221 | 0.485 | 0.059 | NO |
+| classifier hold-out | clf_case_hold_out_false_positive | 519 | 0.999 | 1.324 | 0.639 | yes |
+| classifier hold-out | clf_case_hold_out_false_negative | 295 | 0.104 | 0.327 | 0.183 | NO |
+| regressor | reg_case_high_spender | 790 | 10.281 | 8.280 | 0.525 | yes |
+| regressor | reg_case_typical_spender | 109 | 6.821 | 7.455 | 0.323 | yes |
+| regressor hold-out | reg_case_large_error | 278 | 8.696 | 7.678 | 0.423 | yes |
+
+5 of 13 cases reach a fidelity of 0.3.
+
+**Stability: top 3 LIME features with seeds 0, 1, 2**
+
+| model | case | row | seed 0 | seed 1 | seed 2 | same three features | same order |
 |---|---|---|---|---|---|---|---|
-| classifier | 975 | 4 | 4 | purchase_count_365d, prior_purchase_count, purchase_count_90d, Total Desc_ Linha, prior_total_spend | purchase_count_365d, purchase_count_90d, prior_purchase_count, Total Desc_ Linha, purchase_frequency | prior_total_spend | purchase_frequency |
-| classifier | 120 | 5 | 5 | purchase_count_365d, customer_since_year, prior_purchase_count, commercial_region, purchase_count_90d | purchase_count_365d, prior_purchase_count, customer_since_year, purchase_count_90d, commercial_region |  |  |
-| classifier | 959 | 4 | 4 | purchase_count_365d, customer_since_year, purchase_count_90d, prior_purchase_count, cost_ratio | purchase_count_365d, prior_purchase_count, purchase_count_90d, customer_since_year, purchase_month_cos | cost_ratio | purchase_month_cos |
-| classifier | 649 | 3 | 3 | purchase_count_365d, purchase_count_90d, purchase_month_cos, cost_ratio, purchase_frequency | purchase_count_365d, purchase_count_90d, purchase_month_cos, spend_30d, commercial_region | cost_ratio, purchase_frequency | spend_30d, commercial_region |
-| classifier | 875 | 2 | 2 | purchase_count_365d, spend_30d, spend_90d, customer_since_year, prior_mean_purchase_value | purchase_count_365d, prior_purchase_count, purchase_count_90d, commercial_region, customer_since_year | spend_30d, spend_90d, prior_mean_purchase_value | prior_purchase_count, purchase_count_90d, commercial_region |
-| classifier | 891 | 2 | 2 | purchase_count_365d, spend_90d, customer_since_year, prior_mean_purchase_value, prior_purchase_count | purchase_count_365d, prior_purchase_count, purchase_frequency, commercial_region, Total Desc_ Linha | spend_90d, customer_since_year, prior_mean_purchase_value | purchase_frequency, commercial_region, Total Desc_ Linha |
-| classifier | 69 | 3 | 3 | Total Desc_ Linha, tax_rate, purchase_count_365d, customer_since_year, prior_mean_purchase_value | Total Desc_ Linha, customer_since_year, prior_mean_purchase_value, commercial_region, prior_total_spend | tax_rate, purchase_count_365d | commercial_region, prior_total_spend |
-| classifier | 10 | 3 | 2 | purchase_count_365d, purchase_count_90d, tax_rate, customer_since_year, prior_mean_purchase_value | purchase_count_90d, Total Desc_ Linha, purchase_count_365d, prior_total_spend, tax_rate | customer_since_year, prior_mean_purchase_value | Total Desc_ Linha, prior_total_spend |
-| classifier hold-out | 519 | 4 | 4 | prior_purchase_count, purchase_count_90d, purchase_count_365d, purchase_frequency, prior_total_spend | purchase_count_365d, purchase_count_90d, prior_purchase_count, prior_total_spend, commercial_region | purchase_frequency | commercial_region |
-| classifier hold-out | 295 | 3 | 3 | purchase_count_365d, customer_since_year, purchase_count_90d, prior_purchase_count, spend_365d | purchase_count_365d, purchase_count_90d, prior_purchase_count, spend_90d, Total Desc_ Linha | customer_since_year, spend_365d | spend_90d, Total Desc_ Linha |
-| regressor | 790 | 4 | 4 | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, transport_method, spend_90d | spend_365d, prior_mean_purchase_value, purchase_month_sin, prior_max_purchase_value, transport_method | spend_90d | purchase_month_sin |
-| regressor | 109 | 3 | 3 | spend_365d, customer_tenure_days, purchase_frequency, prior_mean_purchase_value, cost_ratio | spend_365d, customer_tenure_days, spend_180d, purchase_frequency, avg_item_value | prior_mean_purchase_value, cost_ratio | spend_180d, avg_item_value |
-| regressor hold-out | 278 | 3 | 3 | spend_365d, prior_mean_purchase_value, prior_std_purchase_value, prior_max_purchase_value, prior_total_spend | spend_365d, prior_mean_purchase_value, spend_90d, commercial_region, prior_std_purchase_value | prior_max_purchase_value, prior_total_spend | spend_90d, commercial_region |
+| classifier | clf_case_loyal | 975 | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | yes | yes |
+| classifier | clf_case_occasional | 120 | purchase_count_365d, prior_purchase_count, customer_since_year | purchase_count_365d, prior_purchase_count, purchase_count_90d | purchase_count_365d, prior_purchase_count, purchase_count_90d | no | no |
+| classifier | clf_case_new | 959 | purchase_count_365d, prior_purchase_count, purchase_count_90d | purchase_count_365d, prior_purchase_count, purchase_count_90d | purchase_count_365d, prior_purchase_count, purchase_count_90d | yes | yes |
+| classifier | clf_case_borderline | 649 | purchase_count_365d, purchase_count_90d, commercial_region | purchase_count_365d, purchase_count_90d, Total Desc_ Linha | purchase_count_365d, purchase_count_90d, commercial_region | no | no |
+| classifier | clf_case_retention | 875 | purchase_count_365d, prior_purchase_count, purchase_frequency | purchase_count_365d, prior_purchase_count, purchase_count_90d | purchase_count_365d, prior_purchase_count, purchase_count_90d | no | no |
+| classifier | clf_case_high_spender_no_return | 891 | purchase_count_365d, prior_purchase_count, purchase_frequency | purchase_count_365d, prior_purchase_count, customer_since_year | purchase_count_365d, prior_purchase_count, spend_365d | no | no |
+| classifier | clf_case_same_customer_1 | 69 | Total Desc_ Linha, customer_since_year, commercial_region | Total Desc_ Linha, customer_since_year, spend_365d | Total Desc_ Linha, spend_365d, customer_since_year | no | no |
+| classifier | clf_case_same_customer_2 | 10 | purchase_count_90d, customer_since_year, prior_mean_purchase_value | purchase_count_90d, customer_since_year, spend_365d | purchase_count_90d, spend_365d, customer_since_year | no | no |
+| classifier hold-out | clf_case_hold_out_false_positive | 519 | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | yes | yes |
+| classifier hold-out | clf_case_hold_out_false_negative | 295 | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | purchase_count_365d, purchase_count_90d, prior_purchase_count | yes | yes |
+| regressor | reg_case_high_spender | 790 | spend_365d, prior_mean_purchase_value, purchase_month_sin | spend_365d, prior_mean_purchase_value, prior_max_purchase_value | spend_365d, prior_mean_purchase_value, purchase_month_sin | no | no |
+| regressor | reg_case_typical_spender | 109 | spend_365d, purchase_frequency, customer_tenure_days | spend_365d, customer_tenure_days, purchase_frequency | spend_365d, purchase_frequency, customer_tenure_days | yes | no |
+| regressor hold-out | reg_case_large_error | 278 | spend_365d, prior_mean_purchase_value, commercial_region | spend_365d, prior_mean_purchase_value, commercial_region | spend_365d, prior_mean_purchase_value, commercial_region | yes | yes |
 
-Mean overlap of the top 5: 3.3 / 5; mean number of the SHAP top 5 found by LIME with the same sign: 3.2 / 5.
+Same three features with all seeds in 6 of 13 cases, in the same order in 5.
+
+**Agreement with SHAP**
+
+| model | case | row | overlap | sign_agree | shap_top5 | lime_top5 | only_in_shap | only_in_lime |
+|---|---|---|---|---|---|---|---|---|
+| classifier | clf_case_loyal | 975 | 4 | 4 | purchase_count_365d, prior_purchase_count, purchase_count_90d, Total Desc_ Linha, prior_total_spend | purchase_count_365d, purchase_count_90d, prior_purchase_count, Total Desc_ Linha, purchase_frequency | prior_total_spend | purchase_frequency |
+| classifier | clf_case_occasional | 120 | 5 | 5 | purchase_count_365d, customer_since_year, prior_purchase_count, commercial_region, purchase_count_90d | purchase_count_365d, prior_purchase_count, purchase_count_90d, customer_since_year, commercial_region |  |  |
+| classifier | clf_case_new | 959 | 4 | 4 | purchase_count_365d, customer_since_year, purchase_count_90d, prior_purchase_count, cost_ratio | purchase_count_365d, prior_purchase_count, purchase_count_90d, customer_since_year, Total Desc_ Linha | cost_ratio | Total Desc_ Linha |
+| classifier | clf_case_borderline | 649 | 2 | 2 | purchase_count_365d, purchase_count_90d, purchase_month_cos, cost_ratio, purchase_frequency | purchase_count_365d, purchase_count_90d, commercial_region, spend_30d, prior_std_gap_days | purchase_month_cos, cost_ratio, purchase_frequency | commercial_region, spend_30d, prior_std_gap_days |
+| classifier | clf_case_retention | 875 | 1 | 1 | purchase_count_365d, spend_30d, spend_90d, customer_since_year, prior_mean_purchase_value | purchase_count_365d, prior_purchase_count, purchase_frequency, purchase_count_90d, recent_activity_ratio | spend_30d, spend_90d, customer_since_year, prior_mean_purchase_value | prior_purchase_count, purchase_frequency, purchase_count_90d, recent_activity_ratio |
+| classifier | clf_case_high_spender_no_return | 891 | 3 | 3 | purchase_count_365d, spend_90d, customer_since_year, prior_mean_purchase_value, prior_purchase_count | purchase_count_365d, prior_purchase_count, purchase_frequency, customer_since_year, Total Desc_ Linha | spend_90d, prior_mean_purchase_value | purchase_frequency, Total Desc_ Linha |
+| classifier | clf_case_same_customer_1 | 69 | 3 | 3 | Total Desc_ Linha, tax_rate, purchase_count_365d, customer_since_year, prior_mean_purchase_value | Total Desc_ Linha, customer_since_year, prior_total_spend, spend_365d, prior_mean_purchase_value | tax_rate, purchase_count_365d | prior_total_spend, spend_365d |
+| classifier | clf_case_same_customer_2 | 10 | 3 | 3 | purchase_count_365d, purchase_count_90d, tax_rate, customer_since_year, prior_mean_purchase_value | purchase_count_90d, customer_since_year, Total Desc_ Linha, prior_total_spend, prior_mean_purchase_value | purchase_count_365d, tax_rate | Total Desc_ Linha, prior_total_spend |
+| classifier hold-out | clf_case_hold_out_false_positive | 519 | 4 | 4 | prior_purchase_count, purchase_count_90d, purchase_count_365d, purchase_frequency, prior_total_spend | purchase_count_365d, purchase_count_90d, prior_purchase_count, prior_total_spend, commercial_region | purchase_frequency | commercial_region |
+| classifier hold-out | clf_case_hold_out_false_negative | 295 | 3 | 3 | purchase_count_365d, customer_since_year, purchase_count_90d, prior_purchase_count, spend_365d | purchase_count_365d, purchase_count_90d, prior_purchase_count, spend_30d, Total Desc_ Linha | customer_since_year, spend_365d | spend_30d, Total Desc_ Linha |
+| regressor | reg_case_high_spender | 790 | 4 | 4 | spend_365d, prior_mean_purchase_value, prior_max_purchase_value, transport_method, spend_90d | spend_365d, prior_mean_purchase_value, purchase_month_sin, prior_max_purchase_value, transport_method | spend_90d | purchase_month_sin |
+| regressor | reg_case_typical_spender | 109 | 4 | 4 | spend_365d, customer_tenure_days, purchase_frequency, prior_mean_purchase_value, cost_ratio | spend_365d, purchase_frequency, customer_tenure_days, purchase_month_sin, cost_ratio | prior_mean_purchase_value | purchase_month_sin |
+| regressor hold-out | reg_case_large_error | 278 | 3 | 3 | spend_365d, prior_mean_purchase_value, prior_std_purchase_value, prior_max_purchase_value, prior_total_spend | spend_365d, prior_mean_purchase_value, spend_90d, commercial_region, prior_std_purchase_value | prior_max_purchase_value, prior_total_spend | spend_90d, commercial_region |
+
+Mean overlap of the top 5: 3.3 / 5; mean number of the SHAP top 5 found by LIME with the same sign: 3.3 / 5.
+
+### SHAP and LIME side by side for single customers
+
+![person_loyal.png](person_loyal.png)
+![person_new.png](person_new.png)
+![person_retention.png](person_retention.png)

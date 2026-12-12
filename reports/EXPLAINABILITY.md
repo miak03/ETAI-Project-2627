@@ -86,13 +86,60 @@ For the spend, the highest prediction (`reg_case_high_spender`, 29,158 EUR) is b
 1. **Permutation importance on the hold-out** (the score lost when a column is shuffled) agrees moderately with SHAP: rank correlation 0.68 with ROC-AUC and 0.53 with F1 for the classifier, 0.57 for the regressor.
    For both methods the top feature is the same (purchases in the last year; spend in the last year). The main disagreement is `customer_since_year` (4th by SHAP, last by permutation): other history features stand in for it when it is shuffled, so **do not rely on it** as an important driver.
 2. **Coefficients**: the sign of every coefficient matches the direction of its SHAP values in both models. Some signs are not what one would expect from the raw data (`prior_total_spend` and `spend_90d` lower the score): with several overlapping spend and count features a linear model balances them against each other, so a single weak sign has no meaning on its own.
-3. **LIME** on the same cases finds on average 3.3 of the top 5 features of SHAP, 3.2 of them with the same sign.
+3. **LIME** on the same cases finds on average 3.3 of the top 5 features of SHAP, 3.3 of them with the same sign. But LIME's own trust checks are weak: its fidelity reaches 0.3 in only 5 of 13 cases (2 of 10 classifier cases), and its top 3 features are the same with three different random seeds in 6 of 13. Below a fidelity of about 0.3 a LIME explanation should not be trusted; use SHAP, which adds up to the model's output exactly.
 
 The groups are defined in `config.yaml` (`explain.groups`). Recent activity and purchase history are tight groups (mean correlation inside 0.50 and 0.51, against 0.22 and 0.24 with other groups); "timing" and "this purchase" are groups by meaning more than by correlation (`explain/group_correlation.png`).
+
+## Question 1: the three most important features, by permutation importance and by SHAP
+
+Both are measured on the hold-out, with the same pipeline refit on the training part.
+
+![two rankings, classifier](explain/rankings_classifier.png)
+
+| Classifier | 1st | 2nd | 3rd |
+|---|---|---|---|
+| mean \|SHAP\| (log-odds) | purchase_count_365d (0.84) | prior_purchase_count (0.53) | purchase_count_90d (0.40) |
+| permutation, ROC-AUC lost | purchase_count_365d (0.082) | prior_purchase_count (0.038) | purchase_count_90d (0.023) |
+| permutation, F1 lost | purchase_count_365d (0.028 ± 0.006) | Total Desc_ Linha (0.017 ± 0.004) | prior_total_spend (0.013 ± 0.005) |
+
+**Same order?** With ROC-AUC, yes (the third place is close: Total Desc_ Linha loses 0.022 against 0.023). With F1, only the first feature agrees. The reasons:
+
+- **Metric against model scale.** SHAP measures how far a feature moves the score on the log-odds scale, for every customer. F1 only changes when a customer crosses the threshold. A large push on a customer who is already near 100% moves SHAP a lot and F1 not at all. ROC-AUC, which looks at the whole ordering, sits in between and agrees with SHAP at the top.
+- **Noise.** Apart from the first, the F1 losses are within about two standard deviations of each other, so their order is not reliable.
+- **Correlated features share the credit.** When one history feature is shuffled, others that carry nearly the same information stand in for it, so permutation importance comes out small. The clearest case is `customer_since_year`: 4th by SHAP, no loss at all when shuffled.
+
+![two rankings, regressor](explain/rankings_regressor.png)
+
+For the **spend model** the first feature agrees (spend_365d). After it SHAP has purchase_month_sin and purchase_frequency, while permutation has prior_mean_purchase_value and prior_std_purchase_value. SHAP works on log1p(spend), where the season multiplies every customer's prediction by some factor; permutation is scored as RMSE in EUR, which is dominated by big spenders, so the features that set the size of a large basket count for more. The two basket features are also strongly correlated (rho 0.94) and share the SHAP credit.
+
+## Question 2: two customers, with SHAP and with LIME
+
+SHAP shows contributions on the log-odds scale; LIME fits a small straight-line model around the customer on the probability scale. So compare **which features and which direction**, not the sizes of the bars.
+
+**A high probability: the frequent buyer (100%)**
+
+![loyal](explain/person_loyal.png)
+
+- **SHAP, in plain words:** the model scores this customer as almost certain to return mainly because they bought 28 times in the last year, 253 times before, and 7 times in the last 90 days; a large line discount on this purchase adds to it.
+- **LIME:** names the same four features, all in the same direction.
+- **Do they agree?** Yes, on the main features.
+- **Is LIME to be trusted?** Its fidelity is 0.64, above 0.3, and the top 3 are the same with all seeds. But its straight line predicts 1.42, an impossible probability, where the model says 1.00. Trust its list of features and their direction, not its numbers.
+
+**A low probability: the brand-new customer (11.5%)**
+
+![new](explain/person_new.png)
+
+- **SHAP, in plain words:** the model scores this customer low because there is no purchase in the last year or the last 90 days, no earlier purchase at all, and they became a customer only in 2025.
+- **LIME:** names the same four features, all against returning.
+- **Do they agree?** Yes, on the main four (they differ in the fifth: SHAP has cost_ratio, LIME the line discount).
+- **Is LIME to be trusted?** No: fidelity 0.27, just under 0.3, and its line predicts 22.5% where the model says 11.5%. It happens to tell the same story here, but the check says not to rely on it.
+
+The same side-by-side view for a customer just under the threshold is in `explain/person_retention.png` (fidelity 0.25: not to be trusted, and LIME shares only 1 of SHAP's top 5 features). In short: **SHAP is the explanation we use; LIME is a second opinion that often fails its own quality check on this model.** A likely reason is that LIME replaces each value by "in the same quartile or not" and keeps five features, a crude stand-in for an S-shaped probability.
 
 ## In plain language, for the business
 
 - **Who the model expects back:** customers who bought often in the past year, have bought many times before and have been customers for longer. First-time buyers get low scores, because there is little to go on.
 - **How much the model expects them to spend:** roughly what they have been spending: last year's total and their usual basket.
 - **What to do with it (hypotheses for review):** look first at customers with a high predicted spend and a score under the threshold (the dashboard's ranked list), and treat first purchases as an open question to follow up. Whether a discount or a contact changes their behaviour is something only a controlled test can tell; these models do not estimate it.
+- **Reasons next to each prediction:** the spend predictions file lists the three features that moved each customer's score the most (`reason_1` to `reason_3`).
 - **How far to trust it:** the ranking of customers is useful (hold-out ROC-AUC 0.80); single predictions can be confidently wrong, and the spend of one customer is very uncertain (the 80% interval typically spans several times the point estimate).
