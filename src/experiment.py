@@ -26,6 +26,7 @@ from src.metrics import (
     build_scorers,
     f1_threshold,
     fold_f1_at_threshold,
+    rolling_fold_f1,
     classification_metrics,
     cross_validate_pipeline,
     customer_report,
@@ -184,9 +185,12 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
     # F1-optimal threshold from the out-of-fold predictions of all folds.
     threshold = f1_threshold(y_train, oof)
     fold_f1 = fold_f1_at_threshold(y_train, oof, cv, threshold)      # CV F1 at the out-of-fold threshold
+    rolling = rolling_fold_f1(y_train, oof, cv)                      # stricter second number, for the report only
     report += ["", oof_classification_report(y_train, oof, threshold),
                f"CV F1 at this threshold, per fold: {np.round(fold_f1, 4).tolist()} "
-               f"(mean {fold_f1.mean():.4f} ± {fold_f1.std():.4f})"]
+               f"(mean {fold_f1.mean():.4f} ± {fold_f1.std():.4f})",
+               f"CV F1 rolling (folds 2+, each threshold from the earlier folds only; not used for any choice), per fold: {np.round(rolling, 4).tolist()} "
+               f"(mean {rolling.mean():.4f} ± {rolling.std():.4f}; normal CV F1 on the same folds {fold_f1[1:].mean():.4f})"]
     cust_oof = customer_report(y_train, oof, threshold, X_train[customer], ctx["counts"], top_n)
 
     # Hold-out: fit on the training part, score the latest period.
@@ -215,12 +219,13 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
            "mean": fold_scores["validation"].mean(), "std": fold_scores["validation"].std(),
            "untuned": untuned, "floor": floor, "oof_f1": fold_scores["f1"].mean() if "f1" in metrics else np.nan,
            "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(),
+           "cv_f1_rolling": rolling.mean(), "cv_f1_rolling_std": rolling.std(),
            "floor_f1": floor_scores["f1"].mean() if "f1" in metrics else np.nan, "floor_holdout_f1": floor_holdout_f1,
            "threshold": threshold, **{f"holdout_{m}": v for m, v in holdout.items()},
            "tuned_params": str(best_params),
            **{f"fold_{i}": s for i, s in enumerate(fold_scores["validation"], start=1)}}
     return {"name": model_name, "pipeline": pipeline, "fold_scores": fold_scores, "oof": oof,
-            "threshold": threshold, "fold_f1": fold_f1,
+            "threshold": threshold, "fold_f1": fold_f1, "fold_f1_rolling": rolling,
             "floor_holdout_f1": floor_holdout_f1, "holdout": holdout, "kept": kept,
             "best_params": best_params, "row": row, "nested_folds": folds, "report": "\n".join(report)}
 
@@ -252,6 +257,7 @@ def assess_ensemble(ctx: dict, log=print) -> dict:
     pooled = ens.get("pool_holdout_threshold", True)
     threshold = thresholds["pooled with the hold-out" if pooled else "out-of-fold"]
     fold_f1 = fold_f1_at_threshold(ctx["y_train"], oof, cv, threshold)
+    rolling = rolling_fold_f1(ctx["y_train"], oof, cv)
     fold_auc = np.array([roc_auc_score(y_train[va], oof[va]) for _, va in cv])
     holdout = classification_metrics(ctx["y_holdout"], holdout_prob, threshold)
     log(f"  ensemble ({len(members)} members): CV roc_auc {fold_auc.mean():.4f} ± {fold_auc.std():.4f} · "
@@ -271,14 +277,15 @@ def assess_ensemble(ctx: dict, log=print) -> dict:
 
     row = {**members[0]["row"], "run": datetime.now().strftime("%Y%m%d_%H%M%S_") + "ensemble", "model": "ensemble",
            "tuned": all(m["row"]["tuned"] for m in members), "mean": fold_auc.mean(), "std": fold_auc.std(),
-           "oof_f1": np.nan, "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(), "threshold": threshold,
+           "oof_f1": np.nan, "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(), "cv_f1_rolling": rolling.mean(),
+           "cv_f1_rolling_std": rolling.std(), "threshold": threshold,
            **{f"holdout_{k}": v for k, v in holdout.items()},
            "tuned_params": str({m["name"]: m["best_params"] for m in members}),
            **{f"fold_{i}": s for i, s in enumerate(fold_auc, start=1)}}
     fold_scores = pd.DataFrame({"validation": fold_auc})
     pipeline = MeanEnsemble([(m["name"], m["pipeline"]) for m in members])
     return {"name": "ensemble", "pipeline": pipeline, "fold_scores": fold_scores, "oof": oof,
-            "threshold": threshold, "fold_f1": fold_f1,
+            "threshold": threshold, "fold_f1": fold_f1, "fold_f1_rolling": rolling,
             "floor_holdout_f1": members[0]["floor_holdout_f1"],
             "holdout": holdout, "kept": kept_features(pipeline),
             "best_params": {m["name"]: m["best_params"] for m in members}, "row": row, "nested_folds": None,
