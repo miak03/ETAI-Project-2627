@@ -424,7 +424,3 @@ Everything is driven by `config.yaml`. The sections:
 | `output` | results folder, scoreboard, saved model paths, spend predictions file, submission prefix |
 
 To try another model for one run, pass `--model <name>`; to pin the one used for deployment instead of the automatic choice, set `model` / `regression.model` to its name; the rule (`one_se`, ...) and the classification choice metric (`metric`: `f1` or `roc_auc`) are set under `selection`. To add an algorithm, register its class in `_MODELS` (`src/model.py`) and add it to `models` / `regression.models` (with a search space under `tuning`). To change the evaluation, edit `cv.metrics` / `cv.selection_metric` (the tuning metric) or `regression.metrics` / `regression.selection_metric`.
-
-## What to do next
-
-The full step-by-step plan for the project is in [`CHECKLIST.md`](CHECKLIST.md).
