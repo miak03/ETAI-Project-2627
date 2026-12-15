@@ -4,8 +4,6 @@ Reproduce: `python reports/experiments/cv_choices.py` (the CV checks that make t
 Everything is estimated on **out-of-fold** predictions of the date-gap folds of the training part (returners only; the models of the current config: logistic regression for the probabilities, calibrated with isotonic regression, and the linear regression on log1p(spend) with the regressor's own preprocessing).
 The hold-out (the latest 20% of the rows, 1,298 purchases, 694 returners with a known spend) is **only the final check**: it chooses nothing.
 
-Related work: [our paper on conformal prediction for non-exchangeable data, citation to be added].
-
 ## How the choices were made
 
 Two choices were first made after looking at the hold-out (which interval version is the default; pooled or matched error draws in the revenue simulation). That is not clean, so both were **re-decided on the CV folds only**, with the rule written down before looking (`reports/experiments/cv_choices.py`):
