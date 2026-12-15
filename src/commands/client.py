@@ -9,14 +9,13 @@ will they spend? Uses the saved models (run `train` first; this never retrains).
 Columns the purchase doesn't provide are treated as missing (a brand-new customer has no history),
 so the same command works for new and returning customers.
 """
-import argparse
 import json
 
 import pandas as pd
 
 from src.data import load_data
 from src.history import describe, first_time_buyers, history_lines, load_history_table, purchase_from_row, settings
-from src.explain import LOG_SPEND, PROBABILITY, ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
+from src.explain import ModelExplainer, background_rows, build_explainers, reason_text, reasons, scoring_X, to_probability
 from src.calibration import calibrated_threshold, format_probability_pair
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_intervals
 
@@ -66,10 +65,12 @@ def run(args, config: dict) -> None:
         cfg = config.get("explain", {})
         reg_explainer = ModelExplainer(regressor, background_rows(config, "regression", cfg.get("background_size", 200), cfg.get("seed", 42)))
     reg_ex = reg_explainer.explain(X) if pred[target].any() else None
-    for i, ((_, row), (_, raw)) in enumerate(zip(pred.iterrows(), purchases.iterrows())):
-        history = raw.get("prior_purchase_count")
-        kind = "new customer" if pd.isna(history) or history == 0 else f"returning customer, {int(history)} earlier purchases"
-        purchase_id, customer = raw.get(config["data"]["id_column"]), raw.get("customer_id")
+    for i, (_, row) in enumerate(pred.iterrows()):
+        cleaned = cleaned_rows.iloc[i]       # text in a numeric column ("?") is already a missing value here
+        history = cleaned.get("prior_purchase_count")
+        kind = ("number of earlier purchases not given" if pd.isna(history)
+                else "new customer" if history == 0 else f"returning customer, {int(history)} earlier purchases")
+        purchase_id, customer = cleaned.get(config["data"]["id_column"]), cleaned.get("customer_id")
         label = lambda v: "unknown" if pd.isna(v) else int(v)
         print(f"\nPurchase {label(purchase_id)} (customer {label(customer)}, {kind})")
         verdict = "WILL return" if row[target] else "will NOT return"
@@ -85,7 +86,7 @@ def run(args, config: dict) -> None:
             interval = "" if spend_low is None else f"  (interval for the spend of a returning customer, {interval_level:.0%}: {spend_low[i]:,.0f} - {spend_high[i]:,.0f} EUR)"
             print(f"  expected spend in the next 90 days: {row[spend]:,.2f} EUR{interval}")
         else:
-            print("  expected spend in the next 90 days: 0 EUR (not expected to return; candidate for an incentive)")
+            print("  expected spend in the next 90 days: 0 EUR (not expected to return)")
 
         decision_reasons = ([f"{n}. {reason_text(r, clf_ex.scale, 'classification')}" for n, r in enumerate(reasons(clf_ex, i, 3), start=1)]
                             if explained else [])

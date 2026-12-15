@@ -10,7 +10,6 @@ import pandas as pd
 
 from src.data import classification_xy, load_data, load_scoring_data, load_training_data
 
-TABLE_COLUMNS = ["ID", "customer_id", "date", "gross", "discount", "payment_type", "region"]
 SHOWN = {"date": "date", "gross": "gross amount", "discount": "discount", "payment_type": "payment type", "region": "region"}
 DEFAULTS = {"high_volume_first_purchase_quantile": 0.90, "min_similar_group": 30, "default_last_n": 10}
 

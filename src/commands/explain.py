@@ -9,7 +9,6 @@ the summary tables to reports/explain/summary.md. See src/explain.py for the sca
 from pathlib import Path
 
 from src.commands import train
-from src.explain import build_explainers
 from src.results import load_model
 
 

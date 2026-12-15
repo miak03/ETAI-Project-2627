@@ -63,7 +63,6 @@ def run(variant: str, config_path=None) -> None:
 def analyse(single_tag: str = "single", ensemble_tag: str = "ensemble") -> None:
     from src.metrics import corrected_paired_test, customer_report, validation_train_ratio
     from src.experiment import setup_classification
-    from src.history import settings  # noqa: F401  (import check only)
     from src.predict import predict_purchases
     from src.data import load_data
     from src.results import load_model

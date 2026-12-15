@@ -4,13 +4,11 @@
     python reports/experiments/class_weight_check.py run mixed|none|balanced      # each about 6 minutes, via the real `train`
     python reports/experiments/class_weight_check.py analyse
 """
-import copy
 import pickle
 import sys
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import yaml
 from scipy import stats
 
@@ -46,7 +44,6 @@ def prepare(variant: str) -> Path:
 
 
 def analyse():
-    from src.metrics import corrected_paired_test, validation_train_ratio
     ms = lambda a: f"{np.mean(a):.4f} ± {np.std(a, ddof=1):.4f}"
     runs = {v: pickle.load(open(WORK / f"ensemble_check_classweight_{v}.pkl", "rb")) for v in ("mixed", "none", "balanced")}
     for v, r in runs.items():
@@ -54,7 +51,6 @@ def analyse():
         print(r["selection_table"].to_string(index=False, float_format=lambda x: f"{x:.4f}"))
         for name, rec in r["records"].items():
             print(f"  {name:24s} CV F1 {ms(rec['fold_f1'])}  CV ROC-AUC {ms(rec['fold_scores']['validation'])}  thr {rec['threshold']:.4f}  hold-out F1 {rec['holdout']['f1']:.4f} AUC {rec['holdout']['roc_auc']:.4f}")
-    ratio = 0.5
     print("\n=== paired per-fold F1 of each variant's CHOSEN model vs 'none' ===")
     base = runs["none"]["records"][runs["none"]["chosen"]]["fold_f1"]
     for v in ("mixed", "balanced"):

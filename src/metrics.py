@@ -135,20 +135,6 @@ def f1_threshold(y, prob) -> float:
     return float(thresholds[np.argmax(f1_curve[:-1])])
 
 
-def choose_threshold(y, oof, cv, threshold_config: dict) -> dict:
-    """F1-optimal threshold from all out-of-fold predictions and from the last `recent_folds` folds.
-
-    Returns {"all": t, "recent": t, "used": t}; threshold.method in the config picks the one used.
-    """
-    y = np.asarray(y)
-    out = {"all": f1_threshold(y, oof)}
-    if isinstance(cv, list):
-        recent = np.concatenate([va for _, va in cv[-threshold_config.get("recent_folds", 2):]])
-        out["recent"] = f1_threshold(y[recent], np.asarray(oof)[recent])
-    out["used"] = out.get(threshold_config.get("method", "all"), out["all"])
-    return out
-
-
 def fold_f1_at_threshold(y, oof, cv, threshold: float) -> np.ndarray:
     """F1 of every validation fold when its out-of-fold probabilities are cut at one `threshold`.
 
@@ -158,6 +144,28 @@ def fold_f1_at_threshold(y, oof, cv, threshold: float) -> np.ndarray:
     y, oof = np.asarray(y), np.asarray(oof)
     folds = cv if isinstance(cv, list) else [(tr, va) for tr, va in cv.split(y)]
     return np.array([f1_score(y[va], (oof[va] >= threshold).astype(int)) for _, va in folds])
+
+
+def rolling_thresholds(y, oof, cv) -> list:
+    """For each fold k >= 2, the F1-optimal threshold of the out-of-fold probabilities of folds 1..k-1 only (never fold k or later)."""
+    y, oof = np.asarray(y), np.asarray(oof)
+    folds = cv if isinstance(cv, list) else list(cv.split(y))
+    out = []
+    for k in range(1, len(folds)):
+        earlier = np.concatenate([va for _, va in folds[:k]])
+        out.append(f1_threshold(y[earlier], oof[earlier]))
+    return out
+
+
+def rolling_fold_f1(y, oof, cv) -> np.ndarray:
+    """A stricter CV F1, reported next to the normal one and NOT used for any choice: fold k (k >= 2) is cut at the threshold of the earlier folds
+    (`rolling_thresholds`), so no threshold has seen the rows it is scored on. Fold 1 has no earlier fold and is skipped.
+
+    The normal CV F1 (`fold_f1_at_threshold`) takes one threshold from all folds and scores it on those same folds: slightly optimistic.
+    """
+    y, oof = np.asarray(y), np.asarray(oof)
+    folds = cv if isinstance(cv, list) else list(cv.split(y))
+    return np.array([f1_score(y[va], (oof[va] >= t).astype(int)) for (_, va), t in zip(folds[1:], rolling_thresholds(y, oof, folds))])
 
 
 def classification_metrics(y, prob, threshold: float) -> dict:

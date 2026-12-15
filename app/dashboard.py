@@ -15,14 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # project root, so
 
 from src.config import load_config
 from src.calibration import calibrated_threshold, format_probability_pair
-from src.history import (describe, first_time_buyers, load_history_table, purchase_from_row, purchase_list_text, select_purchases,
-                         settings as history_settings, summarize)
+from src.history import describe, first_time_buyers, load_history_table, purchase_from_row, select_purchases, settings as history_settings
 from src.explain import ModelExplainer, background_rows, scoring_X, sentence, to_probability
 from src.explain import reason_text, reasons
 from src.predict import calibrated_probability, load_models, model_inputs, predict_purchases, spend_if_returning, spend_output
 from src.conformal import conformal_interval
-from src.drift import alarm_list, drift_table, status as drift_status
-from src.incentive import LIKELY, VALUABLE, add_incentive_segments, segment_summary
+from src.drift import alarm_list, drift_table
+from src.incentive import VALUABLE, add_incentive_segments, segment_summary
 
 
 st.set_page_config(
@@ -127,7 +126,7 @@ def show_history_panel(purchase_table, row_index, cfg):
     else:
         view = shown.assign(date=shown["date"].dt.strftime("%Y-%m-%d"))[["date", "gross", "discount", "payment_type", "region"]]
         st.dataframe(view.rename(columns={"date": "Date", "gross": "Gross amount", "discount": "Discount", "payment_type": "Payment type",
-                                          "region": "Region"}).iloc[::-1], use_container_width=True, hide_index=True)
+                                          "region": "Region"}).iloc[::-1], width="stretch", hide_index=True)
 
 
 def show_why_panel(purchase_table, row_index, cfg):
@@ -138,7 +137,6 @@ def show_why_panel(purchase_table, row_index, cfg):
     except Exception as e:
         st.info(f"The explanation is not available ({e}).")
         return
-    order = list(reversed(range(len(ex.names))))
     top = sorted(range(len(ex.names)), key=lambda j: -abs(ex.values[0, j]))[:5]
     labels = [f"{ex.names[j]} = {ex.raw.iloc[0, j]}" for j in top][::-1]
     values = [ex.values[0, j] for j in top][::-1]
@@ -215,6 +213,11 @@ def show_segmentation(df, title):
     """Display segment counts and expected-spend distribution."""
 
     st.subheader(title)
+    st.write(
+        "How the scored records split into four groups, by the return decision and the predicted spend. "
+        "It describes the whole file, unlike the **Ranked list for action** below, which orders customers "
+        "one by one to show who to look at first."
+    )
 
     if df.empty:
         st.info("No records available for this analysis.")
@@ -408,7 +411,7 @@ if not missing_values.empty:
     )
     st.dataframe(
         missing_values.rename("Missing values").to_frame(),
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -474,16 +477,17 @@ with st.expander("Data drift check (is the new data like the training data?)"):
         columns = {"feature": "Feature", "psi": "PSI", "status": "Shift", "type": "Type"}
         shown = behaviour[behaviour["status"] != "ok"]
         if shown.empty:
-            st.success("No behaviour feature has drifted: no retraining needed because of the inputs.")
+            st.success("No behaviour feature has drifted.")
         else:
-            st.dataframe(shown.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
+            st.dataframe(shown.drop(columns="alarm").rename(columns=columns), width="stretch", hide_index=True)
             if (behaviour["status"] == "large").any():
-                st.warning("Large behaviour drift: the model should be retrained on recent data.")
+                st.warning("Large behaviour drift: check the model on recent data. In our walk-forward test retraining did not improve "
+                           "the tuned model (reports/WALK_FORWARD.md).")
         if len(history):
             st.caption(f"History and calendar features ({len(history)}) are expected to grow over time as customers get older and are not used for the alarm: "
                        f"{int((history['status'] == 'large').sum())} large, {int((history['status'] == 'moderate').sum())} moderate.")
             with st.expander("Show them"):
-                st.dataframe(history.drop(columns="alarm").rename(columns=columns), use_container_width=True, hide_index=True)
+                st.dataframe(history.drop(columns="alarm").rename(columns=columns), width="stretch", hide_index=True)
         returned_share = float(predictions["repeat_purchase_90d"].mean())
         st.caption(f"Predicted returners: {returned_share:.1%} of the uploaded purchases; training return rate {reference['base_rate']:.1%}"
                    + ("" if reference.get("predicted_share") is None else f", predicted share on the training part {reference['predicted_share']:.1%}")
@@ -653,7 +657,7 @@ st.caption(
 
 show_segmentation(
     purchase_results,
-    "Purchase-level segmentation",
+    "Segment overview (purchases)",
 )
 
 show_recommendations(
@@ -724,7 +728,7 @@ else:
 
     show_segmentation(
         customer_results,
-        "Customer segmentation",
+        "Segment overview (customers)",
     )
 
     show_recommendations(
@@ -733,11 +737,11 @@ else:
     )
 
 # --------------------------------------------------
-# 7b. Who should get an incentive?
+# 7b. Ranked list for action
 # --------------------------------------------------
 
 st.divider()
-st.header("Who should get an incentive?")
+st.header("Ranked list for action")
 
 if customer_results.empty:
     st.info("No identified customers are available.")
@@ -745,8 +749,13 @@ else:
     incentive = add_incentive_segments(customer_results)
     incentive_summary = segment_summary(incentive)
     st.write(
-        "Customers are ranked by **value at risk**: the chance that the customer does *not* return, times what they would spend if they did. "
+        "Who to look at first: unlike the **Segment overview** above, which shows how the customers split into groups, this list orders them one by one "
+        "by **value at risk** (the chance that the customer does *not* return, times what they would spend if they did). "
         "Each customer is counted once (latest uploaded purchase)."
+    )
+    st.write(
+        "Business hypothesis for review: customers high on the list may be worth contacting; the model does not estimate "
+        "the effect of an intervention."
     )
     for col, (_, seg) in zip(st.columns(3), incentive_summary.iterrows()):
         col.metric(
@@ -772,7 +781,7 @@ else:
         "value_at_risk": "Value at risk (€)",
         "segment": "Segment",
     })
-    st.dataframe(incentive_table, use_container_width=True, hide_index=True)
+    st.dataframe(incentive_table, width="stretch", hide_index=True)
     st.caption(
         "Customer ID: the customer. Probability of returning: the calibrated chance of buying again within 90 days. "
         "Decision threshold: the probability from which the model says \"returns\". "
@@ -1050,7 +1059,7 @@ else:
 
                 st.dataframe(
                     purchase_table,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
 
@@ -1095,7 +1104,7 @@ else:
                     "repeat_purchase_90d": "Model classifies as predicted return",
                 })
             )
-            st.dataframe(top_customers, use_container_width=True, hide_index=True)
+            st.dataframe(top_customers, width="stretch", hide_index=True)
             st.caption(
                 "Value-weighted predicted spend = return probability x predicted spend if the customer returns, from the "
                 "customer's latest uploaded purchase. This ranking is a model prediction. A customer is predicted to return when the "
@@ -1125,7 +1134,7 @@ else:
 
             st.dataframe(
                 top_customers,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
 
@@ -1181,7 +1190,7 @@ else:
 
     st.dataframe(
         sorted_results,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 

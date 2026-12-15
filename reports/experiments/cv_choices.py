@@ -36,7 +36,7 @@ def revenue_folds(d, n_sims=10000):
     train, cv, gap = ctx["train_idx"], ctx["cv"], config["cv"]["gap_days"]
     X, dates, spend, y = ctx["X"], ctx["dates"], d["spend"], ctx["y"].to_numpy()
     oof_c, y_tr = d["oof_c"], ctx["y_train"].to_numpy()
-    rows, oof_r, y_log, d_r, spend_r = d["rows"], d["oof_r"], d["y_r_log"], d["d_r"], d["spend_r"]
+    oof_r, y_log, d_r, spend_r = d["oof_r"], d["y_r_log"], d["d_r"], d["spend_r"]
     out, diag = [], []
     for k in range(1, len(cv)):
         tr_k, va_k = cv[k]

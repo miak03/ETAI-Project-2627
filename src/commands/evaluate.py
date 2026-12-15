@@ -23,7 +23,7 @@ from src.bias_correction import bundle_eur
 from src.revenue_range import revenue_range, simulate_for_bundle
 from src.calibration import calibrated_probability
 from src.data import classification_xy, load_training_data
-from src.expected_spend import CASES, error_metrics, four_case_split
+from src.expected_spend import error_metrics, four_case_split
 from src.experiment import setup_classification
 from src.results import load_model
 

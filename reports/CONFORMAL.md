@@ -116,6 +116,6 @@ So the range is **honest but wide**: next quarter's revenue of 1,209 customers i
 
 ## Check with the retrained models
 
-A temporary retrain of the regressor with its own settings (the review round's H1; linear regression selected; classifier: logistic regression) stores the same blocks in the bundles (half-life 120 days; quantile 1.32 at 80% weighted, 1.50 plain; market spread 0.33). `python main.py evaluate` on its hold-out gives
+The deployed models (linear regression with its own settings; classifier: logistic regression) store the same blocks in the bundles (half-life 120 days; quantile 1.32 at 80% weighted, 1.50 plain; market spread 0.33). `python main.py evaluate` on its hold-out gives
 **"Expected revenue next 90 days (hold-out customers): 1,290,791 EUR (80% range 840,878 - 1,973,561 EUR)"** against a real total of 1,530,621 EUR (inside the range), and the real total is inside the 80% range in all four chronological quarters.
 Without the market factor the range would be 1,286,905 - 1,439,445 EUR (11% of the median wide).

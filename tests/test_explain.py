@@ -130,7 +130,6 @@ def test_feature_selection_count_names_and_order_are_validated():
 def test_regression_output_scale():
     X, _ = _data()
     y = np.log1p(np.exp(2 + 0.5 * X.a + 0.2 * X.b))
-    spend = np.expm1(y)
     pipe = build_pipeline(
         PREP,
         {"class": "LinearRegression", "params": {}},
@@ -216,3 +215,17 @@ def test_cyclical_dates_and_merge():
     names, values, Z, raw = merge_cyclical(["purchase_month_sin", "x", "purchase_month_cos"], np.array([[0.1, 0.2, 0.3]]),
                                            np.zeros((1, 3)), out.iloc[[1]].assign(x=1.0)[["purchase_month_sin", "x", "purchase_month_cos"]])
     assert names == ["purchase_month", "x"] and abs(values.sum() - 0.6) < 1e-12 and raw["purchase_month"].iloc[0] == 12
+
+
+def test_lime_reports_its_fidelity_and_is_reproducible_for_a_seed():
+    from src.explain import transform
+    from src.explain_report import lime_explain, lime_stability
+    X, y = _data()
+    pipe = build_pipeline(PREP, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
+    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
+    background, z = transform(pipe, X), transform(pipe, X.iloc[:1])[0]
+    first, second = (lime_explain(explainer, background, z, False, 500, seed=1) for _ in range(2))
+    assert first == second and 0.0 <= first["fidelity"] <= 1.0
+    assert first["model_pred"] == pytest.approx(pipe.predict_proba(X.iloc[:1])[0, 1])
+    stability = lime_stability(explainer, background, z, False, 500)
+    assert {"seed 0", "seed 1", "seed 2", "same three features", "same order"} <= set(stability)

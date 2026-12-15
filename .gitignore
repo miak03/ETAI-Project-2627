@@ -11,7 +11,10 @@ venv/
 .DS_Store
 
 # Generated artifacts
-models/
+# The two deployed models are tracked (the ones behind results Version15), so a fresh clone reuses them; anything else in models/ stays ignored.
+models/*
+!models/classifier.joblib
+!models/regressor.joblib
 results/
 
 # Local reference files (not part of the repo)

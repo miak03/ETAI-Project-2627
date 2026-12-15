@@ -18,17 +18,17 @@ from sklearn.inspection import permutation_importance
 from sklearn.metrics import f1_score, roc_auc_score
 
 from src.data import load_data
-from src.explain import (LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table,
-                         format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale,
-                         to_probability, transform, positive_class_index, model_output)
+from src.explain import LOG_ODDS, LOG_SPEND, PROBABILITY, Explained, ModelExplainer, background_rows, driver_table, format_value, group_map, group_values, reason_text, reasons, scoring_X, threshold_on_scale, to_probability, positive_class_index, model_output
 from src.experiment import setup_classification, setup_regression
-from src.results import save_model
 
 KEY_COLUMNS = ["prior_purchase_count", "purchase_count_365d", "spend_365d", "prior_total_spend",
                "days_since_previous_purchase", "customer_tenure_days", "Total Bruto"]
 UNIT = {PROBABILITY: "probability (a SHAP value of 0.05 = 5 percentage points)",
         LOG_ODDS: "log-odds (exp = odds multiplier)",
         LOG_SPEND: "log1p(spend) (exp = factor on 1 + spend)", "EUR": "EUR"}
+LIME_SEEDS = (0, 1, 2)     # the stability check
+LIME_TRUST = 0.3           # below this fidelity (R2) a LIME explanation is not to be trusted
+PERSON_CASES = ("loyal", "new", "retention")     # side-by-side images: a high, a low and a near-threshold probability
 
 
 def _save(fig, path: Path) -> str:
@@ -259,6 +259,7 @@ def permutation_table(bundle: dict, ctx: dict, explainer: ModelExplainer, ex: Ex
                           "perm_std": pd.Series(main.importances_std, index=cols).reindex(shap_abs.index)})
     if not regression:     # threshold-free companion: F1 at one fixed threshold is a noisy score to shuffle
         table["perm_auc"] = pd.Series(result["roc_auc"].importances_mean, index=cols).reindex(shap_abs.index)
+        table["perm_auc_std"] = pd.Series(result["roc_auc"].importances_std, index=cols).reindex(shap_abs.index)
     table["shap_rank"] = table.mean_abs_shap.rank(ascending=False).astype(int)
     table["perm_rank"] = table.perm_importance.rank(ascending=False, method="min").astype(int)
     table["rank_gap"] = table.perm_rank - table.shap_rank
@@ -267,6 +268,59 @@ def permutation_table(bundle: dict, ctx: dict, explainer: ModelExplainer, ex: Ex
         table["perm_auc_rank"] = table.perm_auc.rank(ascending=False, method="min").astype(int)
         rho = (float(rho), float(spearmanr(table.mean_abs_shap, table.perm_auc).statistic))
     return table.sort_values("mean_abs_shap", ascending=False), rho
+
+
+def rankings_figure(table: pd.DataFrame, task: str, scale: str, n_top: int, path: Path) -> str:
+    """Mean |SHAP| next to permutation importance (mean +- std), the features in the same order (by mean |SHAP|) in every panel."""
+    top = table.head(n_top).iloc[::-1]                     # table is sorted by mean |SHAP|; the largest ends up on top
+    panels = [("mean_abs_shap", None, f"mean |SHAP| ({scale})")]
+    if task == "regression":
+        panels.append(("perm_importance", "perm_std", "permutation: rise in RMSE (EUR)"))
+    else:
+        panels += [("perm_importance", "perm_std", "permutation: F1 lost"), ("perm_auc", "perm_auc_std", "permutation: ROC-AUC lost")]
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.6 * len(panels), 0.34 * len(top) + 1.8), sharey=True)
+    y = np.arange(len(top))
+    for ax, (column, std, label) in zip(axes, panels):
+        ax.barh(y, top[column], xerr=None if std is None else top[std], color="#4C72B0" if std is None else "#DD8452", capsize=2)
+        ax.axvline(0, color="grey", lw=0.6)
+        ax.set_title(label, fontsize=10)
+        ax.xaxis.set_major_locator(plt.MaxNLocator(4))
+    axes[0].set_yticks(y, top.index, fontsize=8)
+    fig.suptitle(f"{'Classifier' if task == 'classification' else 'Regressor'}: two rankings of the same features "
+                 "(pipeline refit on the training part, hold-out rows; bars of permutation: mean ± std)", fontsize=10)
+    fig.tight_layout()
+    return _save(fig, path)
+
+
+def person_figure(ex: Explained, i: int, lime: dict, names: list, title: str, path: Path, n_shap: int = 8) -> str:
+    """One customer: SHAP contributions (with the customer's values) next to LIME's weights, same features on the same line."""
+    shap_order = [ex.model_names[j] for j in np.argsort(-np.abs(ex.model_values[i]))[:n_shap]]
+    weights = {names[j]: w for j, w in lime["top"]}
+    features = shap_order + [f for f in weights if f not in shap_order]
+
+    def label(name):
+        shown = name if name in ex.names else re.sub(r"_(sin|cos)$", "", name)     # a sin / cos input shows its month / weekday
+        return f"{name} = {format_value(ex.raw.iloc[i, ex.names.index(shown)])}"
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13, 0.42 * len(features) + 2), sharey=True)
+    y = np.arange(len(features))[::-1]
+    contributions = [ex.model_values[i, ex.model_names.index(f)] for f in features]
+    colour = lambda v: "#C44E52" if v > 0 else "#4C72B0"
+    left.barh(y, contributions, color=[colour(v) for v in contributions])
+    right.barh(y, [weights.get(f, 0.0) for f in features], color=[colour(weights.get(f, 0.0)) for f in features])
+    for position, f in zip(y, features):
+        if f not in weights:
+            right.text(0, position, " not in LIME's top 5", va="center", fontsize=7, color="grey")
+    left.set_yticks(y, [label(f) for f in features], fontsize=8)
+    for ax in (left, right):
+        ax.axvline(0, color="grey", lw=0.6)
+    base = float(ex.base[i])
+    left.set_title(f"SHAP contributions ({ex.scale})\nbase value {base:.2f} (= {float(to_probability(base, ex.scale)):.1%})", fontsize=10)
+    verdict = "usable" if lime["fidelity"] >= LIME_TRUST else f"below {LIME_TRUST}: do not trust"
+    right.set_title(f"LIME weights (probability)\nfidelity R2 = {lime['fidelity']:.2f} ({verdict})", fontsize=10)
+    fig.suptitle(f"{title}: P(return) = {float(to_probability(ex.output[i], ex.scale)):.1%}   (red raises it, blue lowers it)", fontsize=11)
+    fig.tight_layout()
+    return _save(fig, path)
 
 
 def coefficient_table(explainer: ModelExplainer, ex: Explained):
@@ -288,8 +342,13 @@ def coefficient_table(explainer: ModelExplainer, ex: Explained):
     return table.sort_values("mean_abs_shap", ascending=False)
 
 
-def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.ndarray, regression: bool, samples: int, seed: int) -> list:
-    """Top-5 LIME (index, weight) per row, in the model-input space."""
+def lime_explain(explainer: ModelExplainer, background_Z: np.ndarray, z: np.ndarray, regression: bool, samples: int, seed: int) -> dict:
+    """LIME for one row in the model-input space: the top-5 (index, weight) pairs and how far to trust them.
+
+    `fidelity` is LIME's own score (explanation.score): the weighted R2 of its local linear surrogate on the perturbed rows. `local_pred` is what that
+    surrogate predicts for the row, `model_pred` what the model predicts (classifier: probability of returning; regressor: its output scale).
+    A new LIME explainer is built for every row, so the result depends only on the row and the seed, not on which rows were explained before.
+    """
     lime = LimeTabularExplainer(background_Z, feature_names=explainer.names, mode="regression" if regression else "classification",
                                 discretize_continuous=True, random_state=seed)
     if regression:
@@ -297,15 +356,21 @@ def lime_top(explainer: ModelExplainer, background_Z: np.ndarray, Z_rows: np.nda
     else:
         positive = positive_class_index(explainer.model)
         def fn(Z):
-            proba = explainer.model.predict_proba(Z)
-            p1 = proba[:, positive]
+            p1 = explainer.model.predict_proba(Z)[:, positive]
             return np.column_stack([1 - p1, p1])
-    out = []
-    for z in Z_rows:
-        e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
-        # label 1: the positive class, or (regression) the prediction itself; LIME stores a sign-flipped copy under 0
-        out.append(sorted(e.local_exp[1], key=lambda t: -abs(t[1]))[:5])
-    return out
+    e = lime.explain_instance(z, fn, num_features=5, num_samples=samples, **({} if regression else {"labels": (1,)}))
+    row = np.asarray(z)[None, :]
+    # label 1: the positive class, or (regression) the prediction itself; LIME stores a sign-flipped copy under 0
+    return {"top": sorted(e.local_exp[1], key=lambda t: -abs(t[1]))[:5], "fidelity": float(e.score), "local_pred": float(np.ravel(e.local_pred)[0]),
+            "model_pred": float(fn(row)[0] if regression else fn(row)[0, 1])}
+
+
+def lime_stability(explainer: ModelExplainer, background_Z: np.ndarray, z: np.ndarray, regression: bool, samples: int) -> dict:
+    """The three largest LIME features of one row with each seed of LIME_SEEDS, and whether they stay the same."""
+    top = [[explainer.names[j] for j, _ in lime_explain(explainer, background_Z, z, regression, samples, seed)["top"][:3]] for seed in LIME_SEEDS]
+    return {**{f"seed {seed}": ", ".join(names) for seed, names in zip(LIME_SEEDS, top)},
+            "same three features": "yes" if len({frozenset(t) for t in top}) == 1 else "no",
+            "same order": "yes" if len({tuple(t) for t in top}) == 1 else "no"}
 
 
 def lime_comparison(ex: Explained, rows: list, lime: list) -> list:
@@ -351,12 +416,12 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
           "refit on the deployment training population (including holdout IDs). Holdout-error explanations "
           "use separate pipelines refit only on the eligible training part, so their performance is out-of-sample.\n"]
 
+    diagnostics = {"classifier": {}, "regressor": {}}     # additivity checks: written to reports/explain/, never into the saved models
     print("Explaining test.csv with both models ...", flush=True)
     clf_ex, reg_ex = clf_explainer.explain(X), reg_explainer.explain(X)
     prob = to_probability(clf_ex.output, clf_ex.scale).astype(float)
     spend_all = np.expm1(reg_ex.output) if reg_ex.scale == LOG_SPEND else reg_ex.output
     for name, ex in (("classifier", clf_ex), ("regressor", reg_ex)):
-        gap = float(np.abs(ex.base + ex.values.sum(1) - ex.output).max())
         md.append(
             f"- Additivity check ({name}, final deployment model): "
             f"mean |base + sum(SHAP) - model output| = {ex.reconstruction['mean_absolute_error']:.2g}; "
@@ -364,7 +429,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
             f"on the {ex.scale} scale (tolerance {ex.reconstruction['tolerance']:.2g})."
         )
 
-    classifier.setdefault("shap_diagnostics", {})["deployment"] = {
+    diagnostics["classifier"]["deployment"] = {
         "task": "classification",
         "population": "test.csv",
         "model_role": "final deployment pipeline",
@@ -372,7 +437,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         "background_seed": seed,
         **clf_ex.reconstruction,
     }
-    regressor.setdefault("shap_diagnostics", {})["deployment"] = {
+    diagnostics["regressor"]["deployment"] = {
         "task": "regression",
         "population": "test.csv",
         "model_role": "final deployment pipeline",
@@ -390,6 +455,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
            f"\nStrongest pairs (|Spearman rho| >= 0.8), {len(strong)} in total, {int(strong.same_group.sum())} inside one group:\n",
            _md_table(strong.head(15), "{:.2f}"), f"\n![correlation]({heatmap})\n"]
     drivers = {}
+    np.random.seed(seed)          # shap's beeswarm jitters the dots with numpy's global generator: the same picture on every run
     for task, tag, ex in (("classification", "classifier", clf_ex), ("regression", "regressor", reg_ex)):
         files = global_plots(ex, tag, out, n_top, groups, task)
         table = driver_table(ex, task)
@@ -404,7 +470,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     # ---- local, classifier (test.csv)
     print("Local cases ...", flush=True)
     cases = select_test_cases(X, raw, prob, spend_all, threshold)
-    clf_cases, reg_case_rows = [], []
+    clf_cases = []
     md += ["\n## Local explanations: classifier, unseen test purchases\n"]
     for case in cases:
         for pos, i in enumerate(case["rows"]):
@@ -470,7 +536,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     high = returners[np.argmax(spend_all[returners])]
     h_reg = reg_refit_explainer.explain(reg_ctx["X_holdout"])
     h_spend = np.expm1(h_reg.output) if h_reg.scale == LOG_SPEND else h_reg.output
-    classifier["shap_diagnostics"]["holdout_evaluation"] = {
+    diagnostics["classifier"]["holdout_evaluation"] = {
         "task": "classification",
         "population": "classification holdout",
         "model_role": "pipeline refit on eligible training rows only",
@@ -478,7 +544,7 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
         "background_seed": seed,
         **h_cls.reconstruction,
     }
-    regressor["shap_diagnostics"]["holdout_evaluation"] = {
+    diagnostics["regressor"]["holdout_evaluation"] = {
         "task": "regression",
         "population": "regression holdout",
         "model_role": "pipeline refit on eligible training rows only",
@@ -518,18 +584,21 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
     md += ["\n## Cross-checks\n", "### Permutation importance on the hold-out vs SHAP (both for the pipeline refit on the training part)\n",
            f"Classifier: F1 at the saved threshold; regressor: RMSE in EUR. Importance = score lost when the column is shuffled "
            f"({cfg['permutation_repeats']} repeats). Permutation importance understates correlated features (the others stand in).\n"]
-    perm_summary = {}
+    perm_summary, ranking_files = {}, {}
     for task, bundle, ctx, explainer, ex in (("classification", cls_refit, cls_ctx, cls_refit_explainer, h_cls),
                                              ("regression", reg_refit, reg_ctx, reg_refit_explainer, h_reg)):
         table, rho = permutation_table(bundle, ctx, explainer, ex, task, cfg["permutation_repeats"], seed)
         perm_summary[task] = rho
+        tag = "classifier" if task == "classification" else "regressor"
+        ranking_files[tag] = rankings_figure(table, task, ex.scale, n_top, out / f"rankings_{tag}.png")
         rho_text = (f"**{rho[0]:.2f}** with the F1 importance and **{rho[1]:.2f}** with the ROC-AUC importance (threshold-free companion)"
                     if isinstance(rho, tuple) else f"**{rho:.2f}**")
         far = table.reindex(table.rank_gap.abs().sort_values(ascending=False).index).head(5)
         md += [f"\n**{task}**: Spearman rank agreement between mean |SHAP| and permutation importance = {rho_text} "
                f"({len(table)} features).\n", _md_table(table.head(n_top).reset_index().rename(columns={"index": "feature"}), "{:.4f}"),
                "\nLargest rank disagreements (permutation rank - SHAP rank):\n",
-               _md_table(far.reset_index().rename(columns={"index": "feature"})[["feature", "shap_rank", "perm_rank", "rank_gap", "perm_importance"]], "{:.4f}")]
+               _md_table(far.reset_index().rename(columns={"index": "feature"})[["feature", "shap_rank", "perm_rank", "rank_gap", "perm_importance"]], "{:.4f}"),
+               f"\n![rankings_{tag}]({ranking_files[tag]})"]
 
     coef = coefficient_table(reg_explainer, reg_ex)
     md += ["\n### Linear regression: coefficients vs SHAP (saved regressor)\n"]
@@ -547,41 +616,57 @@ def run(config: dict, classifier: dict, regressor: dict, out: Path) -> None:
 
     print("Cross-checks: LIME ...", flush=True)
     md += ["\n### LIME vs SHAP on the same cases (comparison only)\n",
-           "LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method.\n"]
-    lime_summary = []
-    jobs = [("classifier", clf_explainer, clf_ex, [i for i, _ in clf_cases], False, clf_explainer.explain(background_rows(config, "classification", 1000, seed))),
-            ("classifier hold-out", cls_refit_explainer, h_cls, [i for i, _ in hold_rows], False, cls_refit_explainer.explain(cls_bg, check_additivity=False)),
-            ("regressor", reg_explainer, reg_ex, [i for k, e, i, _ in reg_rows if e is reg_ex], True, reg_explainer.explain(background_rows(config, "regression", 1000, seed))),
-            ("regressor hold-out", reg_refit_explainer, h_reg, [i for k, e, i, _ in reg_rows if e is h_reg], True, reg_refit_explainer.explain(reg_bg))]
+           "LIME fits a local linear model around the case in the space of the model inputs; top 5 features of each method. For the classifier LIME "
+           "works on the **probability** scale (SHAP on log-odds), for the regressor on the scale of its output.\n",
+           f"**Fidelity** is LIME's own score: the R2 of its local linear model on the perturbed rows. **Below about {LIME_TRUST} the LIME explanation "
+           "should not be trusted for that case**: the straight line it fits does not describe the model there. `LIME local prediction` against "
+           "`model output` is the second check: how well that line reproduces the case itself.\n"]
+    trust, compare_rows, stability_rows, person_files = [], [], [], []
+    jobs = [("classifier", clf_explainer, clf_ex, clf_cases, False, clf_explainer.explain(background_rows(config, "classification", 1000, seed))),
+            ("classifier hold-out", cls_refit_explainer, h_cls, hold_rows, False, cls_refit_explainer.explain(cls_bg, check_additivity=False)),
+            ("regressor", reg_explainer, reg_ex, [(i, n) for k, e, i, n in reg_rows if e is reg_ex], True, reg_explainer.explain(background_rows(config, "regression", 1000, seed))),
+            ("regressor hold-out", reg_refit_explainer, h_reg, [(i, n) for k, e, i, n in reg_rows if e is h_reg], True, reg_refit_explainer.explain(reg_bg))]
     for label, explainer, ex, rows, is_reg, bg in jobs:
         if not rows:
             continue
-        lime = lime_top(explainer, bg.model_Z, ex.model_Z[rows], is_reg, cfg["lime_samples"], seed)
-        for i, c in zip(rows, lime_comparison(ex, rows, lime)):
-            lime_summary.append({"model": label, "row": i, **c})
-    lt = pd.DataFrame(lime_summary)
-    if len(lt):
+        results = [lime_explain(explainer, bg.model_Z, ex.model_Z[i], is_reg, cfg["lime_samples"], seed) for i, _ in rows]
+        comparisons = lime_comparison(ex, [i for i, _ in rows], [r["top"] for r in results])
+        for (i, name), r, c in zip(rows, results, comparisons):
+            case = {"model": label, "case": name.removesuffix(".png"), "row": i}
+            trust.append({**case, "model output": r["model_pred"], "LIME local prediction": r["local_pred"], "fidelity R2": r["fidelity"],
+                          f"trust (R2 >= {LIME_TRUST})": "yes" if r["fidelity"] >= LIME_TRUST else "NO"})
+            compare_rows.append({**case, **c})
+            stability_rows.append({**case, **lime_stability(explainer, bg.model_Z, ex.model_Z[i], is_reg, cfg["lime_samples"])})
+            if label == "classifier" and case["case"].removeprefix("clf_case_") in PERSON_CASES:
+                key = case["case"].removeprefix("clf_case_")
+                title = next(c["title"] for c in cases if c["key"] == key)
+                person_files.append(person_figure(ex, i, r, explainer.names, title, out / f"person_{key}.png"))
+    if compare_rows:
+        lt = pd.DataFrame(compare_rows)
         view = lt.assign(shap_top5=lt.shap.map(", ".join), lime_top5=lt.lime.map(", ".join),
                          only_in_shap=lt.only_shap.map(", ".join), only_in_lime=lt.only_lime.map(", ".join))
-        md += [_md_table(view[["model", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
+        tt, st = pd.DataFrame(trust), pd.DataFrame(stability_rows)
+        md += ["\n**Fidelity: how far to trust each LIME explanation**\n", _md_table(tt, "{:.3f}"),
+               f"\n{int((tt['fidelity R2'] >= LIME_TRUST).sum())} of {len(tt)} cases reach a fidelity of {LIME_TRUST}.",
+               f"\n**Stability: top 3 LIME features with seeds {', '.join(map(str, LIME_SEEDS))}**\n", _md_table(st),
+               f"\nSame three features with all seeds in {int((st['same three features'] == 'yes').sum())} of {len(st)} cases, "
+               f"in the same order in {int((st['same order'] == 'yes').sum())}.",
+               "\n**Agreement with SHAP**\n",
+               _md_table(view[["model", "case", "row", "overlap", "sign_agree", "shap_top5", "lime_top5", "only_in_shap", "only_in_lime"]]),
                f"\nMean overlap of the top 5: {lt.overlap.mean():.1f} / 5; mean number of the SHAP top 5 found by LIME with the same sign: {lt.sign_agree.mean():.1f} / 5."]
 
-    all_diagnostics = {
-        "classifier": classifier["shap_diagnostics"],
-        "regressor": regressor["shap_diagnostics"],
-    }
+    if person_files:
+        md += ["\n### SHAP and LIME side by side for single customers\n"] + [f"![{name}]({name})" for name in person_files]
+
     (out / "shap_diagnostics.json").write_text(
-        json.dumps(all_diagnostics, indent=2, sort_keys=True),
+        json.dumps(diagnostics, indent=2, sort_keys=True),
         encoding="utf-8",
     )
     diagnostic_rows = []
-    for bundle_name, groups in all_diagnostics.items():
-        for population, diagnostics in groups.items():
-            diagnostic_rows.append({"bundle": bundle_name, "population": population, **diagnostics})
+    for bundle_name, populations in diagnostics.items():
+        for population, checks in populations.items():
+            diagnostic_rows.append({"bundle": bundle_name, "population": population, **checks})
     pd.DataFrame(diagnostic_rows).to_csv(out / "shap_diagnostics.csv", index=False)
-
-    save_model(classifier, config["output"]["classifier_path"])
-    save_model(regressor, config["output"]["regressor_path"])
 
     path = out / "summary.md"
     path.write_text("\n".join(md) + "\n", encoding="utf-8")

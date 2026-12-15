@@ -41,7 +41,7 @@ def run(args, config: dict) -> None:
     output = config["output"]
     runs = save_scores(output["scoreboard"], result["row"])
     board = scoreboard_text(runs, args.task, result["row"]["metric"],
-                            BOARD_COLUMNS + (["holdout_rmse"] if regression else ["threshold", "holdout_f1"]))
+                            BOARD_COLUMNS + (["holdout_rmse"] if regression else ["threshold", "cv_f1", "cv_f1_rolling", "holdout_f1"]))
     print(f"\nScoreboard ({args.task}, best first)\n{board}")
     path = save_run(output["results_dir"], result["row"]["run"],
                     f"{ctx['header']}\n\n{'=' * 70}\n{result['report']}\n\nScoreboard:\n{board}\n")

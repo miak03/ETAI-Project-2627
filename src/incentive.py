@@ -1,4 +1,6 @@
-"""Who should get an incentive? Value at risk and three plain segments for the scored customers (dashboard, README).
+"""Ranked list for action: value at risk and three plain segments for the scored customers (dashboard, README).
+
+The ranking says who to look at first; the model does not estimate the effect of an intervention.
 
 value at risk = (1 - calibrated probability of returning) x predicted spend if the customer returns
   "Likely to return"      calibrated probability >= the calibrated decision threshold (the model says "returns")

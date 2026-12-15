@@ -57,3 +57,14 @@ def test_rows_out_equal_rows_in():
             pytest.skip("the saved models predate the current model inputs (retrain with python main.py --retrain)")
         raise
     assert len(out) == len(raw) and out["probability"].notna().all()
+
+
+@pytest.mark.skipif(not Path(CONFIG["output"]["classifier_path"]).exists(), reason="models not trained")
+def test_client_accepts_text_where_a_number_is_expected(capsys):
+    import argparse
+
+    from src.commands import client
+    args = argparse.Namespace(id=None, file=None, json='{"customer_id": 519184, "Total Bruto": "?", "prior_purchase_count": "n/a"}',
+                              history=None, since=None)
+    client.run(args, CONFIG)
+    assert "number of earlier purchases not given" in capsys.readouterr().out

@@ -24,7 +24,7 @@ from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomFo
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.preprocessing import OneHotEncoder
 
-from src.data import build_X, classification_xy, load_training_data, regression_xy
+from src.data import classification_xy, load_training_data, regression_xy
 
 from src.features import CYCLES
 
@@ -460,6 +460,13 @@ def reason_text(r: dict, scale: str, task: str) -> str:
     if scale == PROBABILITY:
         return f"{r['feature']} = {r['value']}: {'raises' if up else 'lowers'} the probability by {abs(r['shap']) * 100:.1f} points"
     return f"{r['feature']} = {r['value']}: {'raises' if up else 'lowers'} the log-odds by {abs(r['shap']):.2f} (odds x{np.exp(r['shap']):.2f})"
+
+
+def reason_columns(ex: Explained, n: int = 3) -> pd.DataFrame:
+    """reason_1 .. reason_n per row: the n largest SHAP contributions, e.g. 'purchase_count_365d (+0.12 log-odds)'."""
+    unit = LOG_ODDS if ex.scale == LOG_ODDS else ex.scale
+    return pd.DataFrame([[f"{r['feature']} ({r['shap']:+.2f} {unit})" for r in reasons(ex, i, n)] for i in range(len(ex.values))],
+                        columns=[f"reason_{k}" for k in range(1, n + 1)])
 
 
 def sentence(ex: Explained, i: int, task: str, n: int = 2) -> str:

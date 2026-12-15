@@ -9,7 +9,7 @@ import pandas as pd
 
 from src.data import build_X, load_scoring_data
 from src.bias_correction import bundle_eur
-from src.calibration import calibrated_probability, calibrated_threshold  # noqa: F401  (re-exported for the dashboard and client)
+from src.calibration import calibrated_probability  # noqa: F401  (re-exported for the dashboard and client)
 from src.results import load_model
 
 

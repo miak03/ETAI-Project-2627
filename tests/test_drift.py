@@ -39,16 +39,16 @@ def test_categorical_shift_unseen_levels_and_missing_values():
     assert psi(ref_num, gaps) > 0.25                                           # half of the values missing is a large shift
 
 
-def test_alarm_text_names_the_drifting_feature_and_the_retrain_advice():
+def test_alarm_text_names_the_drifting_feature_and_the_advice():
     X = _frame()
     ref = make_reference(X, ["a", "b"], y=np.r_[np.ones(60), np.zeros(40)], predicted_share=0.7)
     new = X.copy()
     new["a"] = new["a"] + 2.0
     text = "\n".join(drift_lines(ref, new, predicted_share=0.8))
-    assert "a " in text and "large" in text and "retrained" in text and "80.0%" in text and "60.0%" in text
+    assert "a " in text and "large" in text and "check the model on recent data" in text and "80.0%" in text and "60.0%" in text
 
 
-def test_only_behaviour_features_decide_the_retrain_verdict():
+def test_only_behaviour_features_decide_the_verdict():
     X = _frame()
     ref = make_reference(X, ["a", "b"], y=np.r_[np.ones(60), np.zeros(40)], predicted_share=0.7)
     new = X.copy()
@@ -56,10 +56,10 @@ def test_only_behaviour_features_decide_the_retrain_verdict():
     table = drift_table(ref, new, alarm_features=["b"])
     assert table.set_index("feature")["alarm"].to_dict() == {"a": False, "b": True}
     text = "\n".join(drift_lines(ref, new, predicted_share=0.7, alarm_features=["b"]))
-    assert "retrained" not in text and "no behaviour drift" in text and "not used for the alarm: 1 large" in text
+    assert "check the model" not in text and "no behaviour drift" in text and "not used for the alarm: 1 large" in text
     new["b"] = new["b"] * 3.0                                                  # a behaviour feature shifts too
     text = "\n".join(drift_lines(ref, new, predicted_share=0.7, alarm_features=["b"]))
-    assert "large behaviour drift" in text and "retrained" in text
+    assert "large behaviour drift" in text and "retraining did not improve" in text
     assert drift_table(ref, new)["alarm"].all()                                # no list: every feature counts (old behaviour)
 
 

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from src.config import load_config
 from src.experiment import find_model, setup_classification, setup_regression
-from src.metrics import (build_scorers, choose_threshold, corrected_paired_test, cross_validate_pipeline, fold_f1_at_threshold, regression_metrics,
+from src.metrics import (build_scorers, f1_threshold, corrected_paired_test, cross_validate_pipeline, fold_f1_at_threshold, regression_metrics,
                          validation_train_ratio)
 from src.model import build_pipeline
 
@@ -35,7 +35,7 @@ def measure_classifier(config, params, model_name="random_forest") -> dict:
     pipe = build_pipeline(ctx["prep"], find_model(config["models"], model_name), config.get("feature_selection"), customer_column=ctx["weight_column"])
     pipe.set_params(**params)
     scores, oof = cross_validate_pipeline(pipe, ctx["X_train"], ctx["y_train"], ctx["cv"], build_scorers(["roc_auc"]), "roc_auc")
-    thr = choose_threshold(ctx["y_train"], oof, ctx["cv"], config.get("threshold", {}))["used"]
+    thr = f1_threshold(ctx["y_train"], oof)
     fold_f1 = fold_f1_at_threshold(ctx["y_train"], oof, ctx["cv"], thr)
     prob = pipe.fit(ctx["X_train"], ctx["y_train"]).predict_proba(ctx["X_holdout"])[:, 1]
     y = ctx["y_holdout"].to_numpy()
