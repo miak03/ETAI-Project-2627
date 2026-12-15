@@ -7,10 +7,9 @@ Everything comes from `python main.py explain` (settings: `explain` in `config.y
 
 ## How to read them
 
-SHAP splits each prediction into one contribution per feature: **base value + sum of contributions = the model's output** (tested in `tests/test_explain.py`).
+Contributions are on the log-odds scale for the classifier and on log1p(spend) for the regressor; base value + sum of contributions = the model's output (tested in `tests/test_explain.py`).
 
-- **Classifier: log-odds.** The logistic regression adds up on the log-odds scale, `log(p / (1 - p))`. To read a contribution, take **exp**: it is a **multiplier of the odds** of returning. A contribution of +0.69 means the odds are x2; -0.69 means x0.5; 0 changes nothing.
-  Odds are not probability: odds of 1 are 50%, odds of 2 are 67%, odds of 4 are 80%. The decision threshold, 35.8%, is -0.59 in log-odds. The base value is 1.21 (77% if converted); it is higher than a typical customer's score because a few very frequent buyers have very large log-odds and pull the average up.
+- **Classifier: log-odds.** `exp` of a contribution is a multiplier of the odds of returning (+0.69 = odds x2). The decision threshold, 35.8%, is -0.59 in log-odds. The base value is 1.21 (77% if converted); it is higher than a typical customer's score because a few very frequent buyers have very large log-odds and pull the average up.
 - **Regressor: log1p(spend).** exp of a contribution is a **factor on the predicted spend** (+0.10 = x1.11). The base value corresponds to about 800 EUR.
 - **Correlated features share the credit.** Many features measure nearly the same thing (purchases in the last 90, 180 and 365 days). Read the **groups** first, and do not read the sign of a single weaker feature on its own (see "Cross-checks").
 
@@ -35,7 +34,7 @@ SHAP splits each prediction into one contribution per feature: **base value + su
 
 ![beeswarm](explain/classifier_global_beeswarm.png)
 
-A logistic regression is a straight line for each feature on the log-odds scale, so the dependence plots (`explain/classifier_dependence_*.png`) are lines: there are no thresholds or saturation effects except at the clipping limits.
+The dependence plots (`explain/classifier_dependence_*.png`) are straight lines, with no thresholds or saturation effects except at the clipping limits.
 
 ## What drives the predicted spend (returning customers)
 
@@ -114,7 +113,7 @@ For the **spend model** the first feature agrees (spend_365d). After it SHAP has
 
 ## Question 2: two customers, with SHAP and with LIME
 
-SHAP shows contributions on the log-odds scale; LIME fits a small straight-line model around the customer on the probability scale. So compare **which features and which direction**, not the sizes of the bars.
+SHAP is on the log-odds scale and LIME on the probability scale, so compare **which features and which direction**, not the sizes of the bars.
 
 **A high probability: the frequent buyer (100%)**
 
