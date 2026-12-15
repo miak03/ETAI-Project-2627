@@ -139,7 +139,7 @@ python main.py --retrain  # retrains both tasks from scratch (~9 min), then pred
 ```
 
 **The trained models are included in the repository** (`models/classifier.joblib`, `models/regressor.joblib`: the ones behind the final Kaggle submission, `ATI_Group_17_Version15.csv`). So `python main.py` **reuses them and only predicts** (seconds); it prints `Models: REUSED`. It writes
-`results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv`. `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine. Only `train` and `--retrain` write the model files; every other command just reads them.
+`results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv` (plus `results/spend_predictions_detailed.csv`). `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine. Only `train` and `--retrain` write the model files; every other command just reads them.
 
 It also retrains on its own if a model file is missing or was trained with a different config: it compares a hash of the `data`, `test_set`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `training`, `calibration`, `model`, `models`, `ensemble`, `selection`, `tuning` and `regression`
 sections stored in each saved model. Changing `output` paths, `evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
@@ -183,7 +183,8 @@ Outputs:
 - `results/run_<id>.txt` — the full report of each run (cleaning, splits, per-fold tables, tuning, confusion matrix, feature selection, threshold, hold-out, customer view).
 - `models/classifier.joblib`, `models/regressor.joblib` — the trained models with their threshold / log-target setting.
 - `results/ATI_Group_17_VersionNN.csv` — the Kaggle submission (`ID`, `repeat_purchase_90d`), next free version number.
-- `results/spend_predictions.csv` — `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return, with the 80% range and three reasons (see "Predicting for new customers").
+- `results/spend_predictions.csv` — the official regression file: exactly `ID`, `repeat_purchase_90d`, `spend_next_90d` for the purchases predicted to return.
+- `results/spend_predictions_detailed.csv` — the same rows with the 80% range and three reasons added (see "Predicting for new customers").
 
 The regression model is trained only on customers who actually returned, so `predict` and `client`
 apply it only to purchases classified as predicted returns (the others get a predicted expected spend of 0).
@@ -264,7 +265,7 @@ The purchase month and the day of the week are circular: December is next to Jan
 ## How sure are we? Spend intervals (and a revenue range analysis)
 
 The saved regressor carries **conformal intervals** for the spend of a returning customer (`conformal` block of `config.yaml`: 80% level, recency-weighted with a 120-day half-life; `reports/CONFORMAL.md`). The 80% interval is printed by `python main.py client` for a predicted returner, shown in the dashboard customer view
-and written as `spend_lower` / `spend_upper` to `results/spend_predictions.csv` (never to the Kaggle file). An 80% interval means: in about 80 of 100 customers like this one, the real spend is inside. `python main.py evaluate` (section 8) also has a **revenue range** by simulation (10,000 simulated 90-day periods: calibrated return probabilities, past errors, one shared market factor), as an analysis only: it is not in the client or the dashboard. Both choices (recency-weighted intervals, matched error draws) were made on the CV folds; the hold-out is the final check (`reports/CONFORMAL.md`). These blocks are stored when the regressor is trained, so train the regressor (`python main.py train --task regression`, or `python main.py --retrain`) to get them.
+and written as `spend_lower` / `spend_upper` to `results/spend_predictions_detailed.csv` (never to the Kaggle file or the official spend file). An 80% interval means: in about 80 of 100 customers like this one, the real spend is inside. `python main.py evaluate` (section 8) also has a **revenue range** by simulation (10,000 simulated 90-day periods: calibrated return probabilities, past errors, one shared market factor), as an analysis only: it is not in the client or the dashboard. Both choices (recency-weighted intervals, matched error draws) were made on the CV folds; the hold-out is the final check (`reports/CONFORMAL.md`). These blocks are stored when the regressor is trained, so train the regressor (`python main.py train --task regression`, or `python main.py --retrain`) to get them.
 
 ## Drift alarm
 
@@ -354,14 +355,14 @@ Following the Week 10 class, we made the numeric imputer a setting (`preprocessi
 
 | You want | Command | What comes out |
 |---|---|---|
-| the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: spend, the 80% range `spend_lower` / `spend_upper` and `reason_1` to `reason_3`), and the drift table in the terminal |
+| the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: `ID`, `repeat_purchase_90d`, `spend_next_90d`), `results/spend_predictions_detailed.csv` (the same plus the 80% range `spend_lower` / `spend_upper` and `reason_1` to `reason_3`), and the drift table in the terminal |
 | one purchase of `test.csv` | `python main.py client --id 10000006` | probability, decision, spend with its 80% range, purchase history and main reasons, printed |
 | your own purchase(s) | `python main.py client --file new_purchase.csv` or `--json '{...}'` (quoting: see above) | the same, for each row |
 | a whole file, on screen | `python main.py dashboard`, then upload the CSV | predictions for every row, segment overview, ranked list for action, drift check and CSV downloads |
 
-`reason_1`, `reason_2` and `reason_3` in `spend_predictions.csv` are the three largest SHAP contributions of the classifier for that purchase, largest first, written as for example `purchase_count_365d (+0.12 log-odds)`: a positive number raised the score of returning and a negative one lowered it (`exp` of it multiplies the odds). They describe what the model used, not what causes a customer to return. The Kaggle submission keeps exactly the two columns `ID` and `repeat_purchase_90d`.
+`reason_1`, `reason_2` and `reason_3` in `spend_predictions_detailed.csv` are the three largest SHAP contributions of the classifier for that purchase, largest first, written as for example `purchase_count_365d (+0.12 log-odds)`: a positive number raised the score of returning and a negative one lowered it (`exp` of it multiplies the odds). They describe what the model used, not what causes a customer to return. The Kaggle submission keeps exactly the two columns `ID` and `repeat_purchase_90d`, and the official spend file exactly the three columns of the brief.
 
-To run `predict` on another file, copy `config.yaml`, point `data.test_path` and `output.spend_predictions` of the copy to your files and run `python main.py predict --config <copy>`. Use `predict` for this, not `python main.py` alone, which would retrain because the `data` section changed.
+To run `predict` on another file, copy `config.yaml`, point `data.test_path`, `output.spend_predictions` and `output.spend_predictions_detailed` of the copy to your files and run `python main.py predict --config <copy>`. Use `predict` for this, not `python main.py` alone, which would retrain because the `data` section changed.
 
 Every row that goes in gets one prediction out, duplicates included (`notebooks/predicting_new_purchases.ipynb`, `tests/test_new_data.py`). The library versions are saved in each model, and loading a model warns when the installed versions differ.
 

@@ -64,7 +64,7 @@ The quantiles stored in the saved regressor (log scale, 80% / 90%): plain 1.50 /
 - Top spenders are covered more often than average (87.1%): their errors on the log scale are smaller, so one constant margin is conservative for them and tight for small spenders.
 - The intervals are **wide** (median 2.5 thousand EUR for an 80% interval around a typical prediction of about 900 EUR): the spend of a single customer is genuinely hard to predict (median log error 0.8, i.e. a factor of 2.2). That is the honest message: the point prediction is a typical value, not a forecast to the euro.
 
-Where it is shown: the 80% interval is in `python main.py client` (for a predicted returner), in the dashboard customer view, and as `spend_lower` / `spend_upper` in `results/spend_predictions.csv` (never in the Kaggle file). The quantiles are stored in the saved regressor (`conformal`) at train time.
+Where it is shown: the 80% interval is in `python main.py client` (for a predicted returner), in the dashboard customer view, and as `spend_lower` / `spend_upper` in `results/spend_predictions_detailed.csv` (never in the Kaggle file or the official spend file). The quantiles are stored in the saved regressor (`conformal`) at train time.
 
 ## The revenue range (simulation, analysis only)
 

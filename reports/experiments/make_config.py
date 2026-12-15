@@ -20,7 +20,8 @@ def make(name: str, overrides: list, base: str = "config.yaml") -> Path:
     work.mkdir(parents=True, exist_ok=True)
     config["output"].update(results_dir=str(work / "results"), scoreboard=str(work / "results" / "runs.csv"),
                             classifier_path=str(work / "classifier.joblib"), regressor_path=str(work / "regressor.joblib"),
-                            spend_predictions=str(work / "results" / "spend_predictions.csv"))
+                            spend_predictions=str(work / "results" / "spend_predictions.csv"),
+                            spend_predictions_detailed=str(work / "results" / "spend_predictions_detailed.csv"))
     for item in overrides:
         key, value = item.split("=", 1)
         node = config
