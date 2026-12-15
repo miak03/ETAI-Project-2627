@@ -30,4 +30,4 @@ The last row re-optimises a threshold on those cross-fitted probabilities; it is
 - **The decision does not change.** The deployed decision compares the **raw** probability with the out-of-fold threshold **0.3576**. The same decision on the calibrated scale uses the **calibrated threshold 0.4000** (the calibrator applied to the raw threshold, stored in the model); the two agree on every row, because the calibrator keeps the order.
 - **Where the calibrated probability is used:** the client and the dashboard show it (next to the calibrated threshold), and the value-weighted spend and the value at risk multiply it with the predicted spend. On test.csv the mean probability is 0.601 raw and 0.600 calibrated, so those totals hardly differ.
   The SHAP explanations explain the raw model (the one that decides).
-- Isotonic is a step function, so it creates ties (see the histogram) and its thin bins (7 and 2 purchases) are noisy; sigmoid is the smoother choice.
+- Isotonic creates ties (see the histogram) and its thin bins (7 and 2 purchases) are noisy; sigmoid is the smoother choice.

@@ -332,6 +332,8 @@ output:
   regressor_path: "models/regressor.joblib"
   # `predict`: the spend predictions (ID, repeat_purchase_90d, spend_next_90d) for the predicted returners.
   spend_predictions: "results/spend_predictions.csv"
+  # `predict`: the same rows with spend_lower / spend_upper (80% range) and reason_1..3 added.
+  spend_predictions_detailed: "results/spend_predictions_detailed.csv"
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
 
@@ -469,7 +471,7 @@ drift:
 # draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).
 conformal:
   level: 0.8
-  version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions.csv
+  version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions_detailed.csv
   half_life_days: 120
   simulations: 10000
   simulation_errors: "matched"   # "matched" or "pooled"
