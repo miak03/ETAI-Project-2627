@@ -21,7 +21,11 @@ def run(args, config: dict) -> None:
     command = [sys.executable, "-m", "streamlit", "run", str(DASHBOARD)]
     if args.port:
         command += ["--server.port", str(args.port)]
-    if args.headless:
+    first_run = not (Path.home() / ".streamlit" / "credentials.toml").exists()
+    if args.headless or first_run:
+        # On a computer where Streamlit never ran, it waits for an e-mail address; headless skips that question
         command += ["--server.headless", "true"]
+    if first_run and not args.headless:
+        print(f"Streamlit has not run on this computer yet, so no browser tab is opened: open http://localhost:{args.port or 8501}")
     env = {**os.environ, "ETAI_CONFIG": args.config}
     raise SystemExit(subprocess.call(command, env=env))

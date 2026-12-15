@@ -166,7 +166,7 @@ python main.py calibration                      # reliability plot + Brier score
 python main.py dashboard                        # commercial dashboard in the browser (upload a CSV such as data/Project_data/test.csv)
 ```
 
-The first time Streamlit runs on a computer it may ask for an email address in the terminal: press Enter to skip.
+The first time Streamlit runs on a computer, `python main.py dashboard` does not open a browser tab (so Streamlit cannot stop and ask for an e-mail address): open the printed address, http://localhost:8501, yourself.
 
 Quoting the JSON differs by shell:
 
