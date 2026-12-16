@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the walk-forward code (src/walk_forward.py) was removed from the pipeline afterwards (tested, not adopted).
 """Context for reports/WALK_FORWARD.md: the same walk-forward on the hold-out, but with UNTUNED models (the config's default parameters).
 
     python reports/experiments/walk_forward_context.py

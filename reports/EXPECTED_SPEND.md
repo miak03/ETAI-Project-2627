@@ -127,24 +127,3 @@ By payment type (share of the group, top 5 levels; the others are in the remaini
 **Could excluding them bias the revenue comparison?** They are bigger customers than the other returners (a higher history, a larger predicted spend, more of them in a few regions and payment types), so they are not a random subset, and they are removed from the real **and** the predicted total, which keeps the two sides comparable only if their prediction error is like the others'.
 As a sensitivity check, if each of them had spent the average of the other returners (2,206 EUR, 196,290 EUR in total) and our version-1 predictions for them (217,600 EUR) were counted too, the revenue gap would be -14.7% instead of -18.0%:
 the shortfall would be smaller than reported, i.e. excluding them probably makes the underestimate look a little worse than it is (the sign depends on what they really spent; they look like higher spenders, so the real total could also be higher than this assumption).
-
-## 8. Revenue range (simulation, analysis only)
-
-This is an analysis, not a forecast shown to customers. The error draws (matched) were chosen on the CV folds, and the hold-out below is the final check only (`reports/CONFORMAL.md`, `reports/experiments/cv_choices.py`).
-
-**Expected revenue next 90 days (hold-out customers): 1,290,791 EUR (80% range 840,878 - 1,973,561 EUR); the real total was 1,530,621 EUR
-(inside the range).**
-10,000 simulated 90-day periods: every customer returns with its calibrated probability, spends the model's prediction plus one past out-of-fold error
-(matched draws, recent errors more likely), and one shared market factor moves all customers together (spread 0.33 on the log scale).
-Without the market factor the range would be 11% of the median wide instead of 88%: 1,286,905 - 1,439,445 EUR.
-
-The same check in the four chronological quarters of the hold-out (equal numbers of customers):
-
-| Quarter | Customers | Real total (EUR) | Simulated median | 80% range | Real inside |
-|---|---|---|---|---|---|
-| Q1 | 303 | 428,292 | 342,070 | 223,102 - 530,267 | yes |
-| Q2 | 302 | 449,294 | 343,204 | 221,485 - 534,589 | yes |
-| Q3 | 302 | 349,450 | 359,150 | 232,020 - 558,293 | yes |
-| Q4 | 302 | 303,585 | 243,356 | 156,768 - 380,880 | yes |
-
-Details and the plain-vs-weighted comparison of the spend intervals: `reports/CONFORMAL.md`.

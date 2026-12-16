@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the revenue-range simulation (src/revenue_range.py) was removed from the pipeline afterwards (tested, not adopted).
 """H3: check on the CV folds only (no hold-out) the two choices of the spend-uncertainty work that were first made after looking at the hold-out.
 
     python reports/experiments/cv_choices.py        (output: reports/experiments/cv_choices_output.txt)

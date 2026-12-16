@@ -20,7 +20,6 @@ from sklearn.base import clone
 from sklearn.metrics import f1_score
 
 from src.bias_correction import bundle_eur
-from src.revenue_range import revenue_range, simulate_for_bundle
 from src.calibration import calibrated_probability
 from src.data import classification_xy, load_training_data
 from src.expected_spend import error_metrics, four_case_split
@@ -60,7 +59,7 @@ def hold_out_predictions(config: dict, classifier: dict, regressor: dict) -> dic
             "spend_if_returning": spend_if_returning, "train_spend_all": float(np.where(y_train == 1, spend_train.fillna(0), 0.0)[(y_train == 0) | spend_train.notna()].mean()),
             "train_spend_returners": float(spend_train[fit_rows].mean()), "n_train_scored": int(((y_train == 0) | spend_train.notna()).sum()),
             "f1": float(f1_score(y_hold, decided.astype(int))), "calibrated": calibrated_probability(classifier, prob),
-            "spend_hold": spend_hold.to_numpy(), "pred_fit": np.asarray(pred, dtype=float)}
+            "spend_hold": spend_hold.to_numpy()}
 
 
 def build_report(r: dict, classifier: dict) -> tuple:
@@ -151,43 +150,6 @@ def fmt(frame: pd.DataFrame, cols: dict, digits: int = 1) -> str:
     rows = ["| " + " | ".join((f"{row[c]:,.{digits}f}" if isinstance(row[c], (float, np.floating)) else f"{row[c]:,}" if isinstance(row[c], (int, np.integer)) else str(row[c]))
                               for c in cols) + " |" for _, row in frame.iterrows()]
     return head + "\n" + "\n".join(rows)
-
-
-def revenue_range_section(r: dict, regressor: dict, config: dict) -> str:
-    """Analysis section: the simulated range of the revenue of the next 90 days (src/revenue_range.py), checked against the real total, in four chronological quarters. Only here (not in the client or the dashboard)."""
-    if not regressor.get("revenue_simulation"):
-        return "\n## 8. Revenue range (simulation, analysis only)\n\n(The saved regressor has no revenue-simulation block: retrain it with `python main.py train --task regression`.)\n"
-    settings = config.get("conformal", {})
-    level = settings.get("revenue_level", settings.get("level", 0.8))
-    k = r["known"]
-    prob, pred, real = r["calibrated"][k], r["pred_fit"][k], r["real"][k]
-    quarter = np.arange(k.sum()) * 4 // k.sum()
-    total = revenue_range(simulate_for_bundle(regressor, prob, pred, settings), level)
-    flat = revenue_range(simulate_for_bundle(regressor, prob, pred, settings, use_market_factor=False), level)
-    rows = []
-    for q in range(4):
-        m = quarter == q
-        rq = revenue_range(simulate_for_bundle(regressor, prob[m], pred[m], settings), level)
-        rows.append({"quarter": f"Q{q + 1}", "customers": int(m.sum()), "real": f"{real[m].sum():,.0f}", "median": f"{rq['median']:,.0f}",
-                     "range": f"{rq['low']:,.0f} - {rq['high']:,.0f}", "real inside the range": "yes" if rq["low"] <= real[m].sum() <= rq["high"] else "NO"})
-    width = lambda x: (x["high"] - x["low"]) / x["median"]
-    return f"""
-## 8. Revenue range (simulation, analysis only)
-
-This is an analysis, not a forecast shown to customers. The error draws ({settings.get('simulation_errors', 'matched')}) were chosen on the CV folds, and the hold-out below is the final check only (`reports/CONFORMAL.md`, `reports/experiments/cv_choices.py`).
-
-**Expected revenue next 90 days (hold-out customers): {total['median']:,.0f} EUR ({level:.0%} range {total['low']:,.0f} - {total['high']:,.0f} EUR); the real total was {real.sum():,.0f} EUR
-({'inside' if total['low'] <= real.sum() <= total['high'] else 'OUTSIDE'} the range).**
-{settings.get('simulations', 10000):,} simulated 90-day periods: every customer returns with its calibrated probability, spends the model's prediction plus one past out-of-fold error
-({settings.get('simulation_errors', 'matched')} draws, recent errors more likely), and one shared market factor moves all customers together (spread {regressor['revenue_simulation']['sigma_market']:.2f} on the log scale).
-Without the market factor the range would be {width(flat) * 100:.0f}% of the median wide instead of {width(total) * 100:.0f}%: {flat['low']:,.0f} - {flat['high']:,.0f} EUR.
-
-The same check in the four chronological quarters of the hold-out (equal numbers of customers):
-
-{fmt(pd.DataFrame(rows), {"quarter": "Quarter", "customers": "Customers", "real": "Real total (EUR)", "median": "Simulated median", "range": f"{level:.0%} range", "real inside the range": "Real inside"})}
-
-Details and the plain-vs-weighted comparison of the spend intervals: `reports/CONFORMAL.md`.
-"""
 
 
 def big_spender_section(r: dict) -> str:
@@ -306,7 +268,7 @@ Baseline (b) uses `spend_90d` (spend in the previous 90 days, the closest histor
 Version 2 = calibrated probability x predicted spend: RMSE {v2.rmse:,.0f} EUR, MAE {v2.mae:,.0f} EUR, total predicted {v2.total_predicted:,.0f} EUR ({v2['revenue_error_%']:+.1f}% against the real total).
 **Version 1 stays the official output** (it is what `python main.py predict` writes); version 2 is only shown to see whether an "expected value" number would be closer to what is really spent.
 """
-    text += big_spender_section(r) + missing_section(r, config) + revenue_range_section(r, regressor, config)
+    text += big_spender_section(r) + missing_section(r, config)
     path = Path(args.out)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")

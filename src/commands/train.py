@@ -14,8 +14,7 @@ row and saved with what prediction needs (threshold, log target, model name) to 
 
 With model / regression.model = "auto" every model of the task is assessed (as `compare` does),
 the winner is picked by the `selection` rule in config.yaml and only the winner is refit and saved.
-A model name instead pins that model (only it is assessed). model = "ensemble" (classification) assesses
-the `ensemble.members` and saves the mean of their probabilities (notebooks/combining_models.ipynb).
+A model name instead pins that model (only it is assessed).
 """
 import time
 import numpy as np
@@ -24,10 +23,9 @@ from pathlib import Path
 
 from src.calibration import calibrated_threshold, fit_calibrator
 from src.conformal import choose_half_life, fit_conformal
-from src.revenue_range import revenue_inputs
 from src.config import config_hash
 from src.drift import make_reference
-from src.experiment import assess_classifier, assess_ensemble, assess_regressor, kept_features, refit, setup_classification, setup_regression
+from src.experiment import assess_classifier, assess_regressor, kept_features, refit, setup_classification, setup_regression
 from src.results import library_versions, load_model, save_model, save_run, save_scores
 from src.selection import select_model
 
@@ -56,8 +54,7 @@ def train(task: str, config: dict) -> None:
         model = result["name"]
     else:
         model = setting
-        # "ensemble": the mean of the `ensemble.members` (classification only, config `ensemble`)
-        result = assess_ensemble(ctx) if setting == "ensemble" and not regression else assess(ctx, model)
+        result = assess(ctx, model)
         reports.append(result["report"])
         results = [result]
     pipeline = refit(ctx, result)
@@ -105,7 +102,7 @@ def train(task: str, config: dict) -> None:
 
 
 def spend_uncertainty(config: dict, ctx: dict, result: dict) -> dict:
-    """The conformal quantiles and the revenue-simulation inputs of the regressor, from its out-of-fold predictions on the training part."""
+    """The conformal quantiles of the regressor, from its out-of-fold predictions on the training part."""
     settings = config.get("conformal", {})
     if not settings or result.get("oof") is None:
         return {}
@@ -115,8 +112,7 @@ def spend_uncertainty(config: dict, ctx: dict, result: dict) -> dict:
     if half_life == "auto":
         half_life, _ = choose_half_life(result["oof"], y_fit, ctx["dates_train"], ctx["cv"], settings.get("level", 0.8))
     return {"conformal": fit_conformal(result["oof"], y_fit, ctx["dates_train"], float(half_life), default=settings.get("version", "weighted"),
-                                       level=settings.get("level", 0.8)),
-            "revenue_simulation": revenue_inputs(result["oof"], y_fit, ctx["dates_train"], y_eur, float(half_life), settings.get("market_noise_correction", True))}
+                                       level=settings.get("level", 0.8))}
 
 
 def add_arguments(parser) -> None:

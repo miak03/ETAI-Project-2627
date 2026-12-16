@@ -174,43 +174,6 @@ class CountEncoder(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
                                 for i, c in enumerate(frame)])
 
 
-class LogRobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
-    """Signed log1p on the skewed columns, then (x - median) / IQR, everything learned on the training rows.
-
-    RobustScaler centres and divides but leaves a right-skewed column (spend, counts) skewed, so a few large
-    customers still dominate scale-sensitive models (logistic regression, the VoteSelector's L1 voter). Columns
-    whose absolute skewness on the training rows is above `skew_threshold` get sign(x) * log(1 + |x|) first
-    (defined for negatives and zero); the others are only scaled. Runs after imputation and clipping.
-    """
-
-    def __init__(self, skew_threshold: float = 1.0):
-        self.skew_threshold = skew_threshold
-
-    def fit(self, X, y=None):
-        from scipy.stats import skew
-        X = np.asarray(X, dtype=float)
-        with np.errstate(all="ignore"):
-            skewness = np.nan_to_num(skew(X, axis=0, nan_policy="omit"), nan=0.0)
-        self.log_columns_ = np.abs(np.asarray(skewness, dtype=float)) > self.skew_threshold
-        logged = self._log(X)
-        self.center_ = np.nanmedian(logged, axis=0)
-        q75, q25 = np.nanpercentile(logged, [75, 25], axis=0)
-        iqr = q75 - q25
-        self.scale_ = np.where(iqr > 0, iqr, 1.0)    # a constant column is centred, not divided by 0
-        self.n_features_in_ = X.shape[1]
-        return self
-
-    def _log(self, X):
-        X = X.copy()
-        c = self.log_columns_
-        X[:, c] = np.sign(X[:, c]) * np.log1p(np.abs(X[:, c]))
-        return X
-
-    def transform(self, X):
-        check_is_fitted(self, "center_")
-        return (self._log(np.asarray(X, dtype=float)) - self.center_) / self.scale_
-
-
 class ScaledKNNImputer(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
     """KNN imputation on robustly scaled columns, returned in the original units.
 
@@ -243,8 +206,7 @@ class ScaledKNNImputer(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
 
 # Scalers and encoders by name (config.yaml -> preprocessing.scaler / preprocessing.encoder), as in the practical
 # pipeline. The choice was tested on the date-gap folds in notebooks/preprocessing_and_cross_validation.ipynb.
-_SCALERS = {"none": lambda: "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler,
-            "log_robust": LogRobustScaler}
+_SCALERS = {"none": lambda: "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler}
 # Numeric imputers by name (preprocessing.numeric_strategy), as in the Week 10 class. "iterative" is MICE with one
 # completed dataset; "random_forest" is the missForest idea (each column predicted from the others by a random
 # forest). All of them learn only from the feature columns, never from the target (the label trap of the class),
@@ -272,7 +234,7 @@ def build_preprocessor(preprocessing_config: dict, target_type: str = "binary") 
     """Numeric: impute (`numeric_strategy`) + winsorize + scale. Categorical: impute + (group rare levels) + encode.
 
     The column lists come from `preprocessing_config["numeric_features"]` / `["categorical_features"]`; the
-    scaler and encoder are chosen by name (`scaler`: none / standard / minmax / robust / log_robust, default robust;
+    scaler and encoder are chosen by name (`scaler`: none / standard / minmax / robust, default robust;
     `encoder`: onehot / ordinal / count / target, default target). `target_type` is "binary" (classification)
     or "continuous" (regression): it picks the TargetEncoder mode and its internal cross-fitting splitter.
     """

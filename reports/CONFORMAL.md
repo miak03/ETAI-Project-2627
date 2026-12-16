@@ -66,6 +66,8 @@ Where it is shown: the 80% interval is in `python main.py client` (for a predict
 
 ## The revenue range (simulation, analysis only)
 
+*Historical: ran against commit 273fd83; the revenue-range simulation was removed from the pipeline afterwards (tested, not adopted).*
+
 The revenue range is **only in the `evaluate` report** (section 8), not in the client or the dashboard: it is an analysis of how uncertain a total is, and the per-customer intervals above are what a user sees.
 
 For the total of the next 90 days we simulate 10,000 periods. In each period every customer returns with its **calibrated probability**, and if it returns it spends the model's prediction combined with **one past out-of-fold error drawn at random** (recent errors are more likely, with the same weights as above).

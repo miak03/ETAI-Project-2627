@@ -207,26 +207,7 @@ evaluation:
 # The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
 # a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
 # Assess one model with: python main.py assess --model <name>
-# "ensemble" = the mean of the models in `ensemble` below (an option, not the default: see that block).
 model: "auto"
-
-# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble). An option, NOT the default.
-# What we measured (reports/ENSEMBLE_CHECK.md), both times on the same date-gap folds with every threshold taken from out-of-fold probabilities only:
-#  - against the deployed random forest, 5 folds: CV F1 +0.0023 (paired p = 0.42), CV ROC-AUC +0.0087 (p = 0.03, corrected 0.16), hold-out F1 0.8005 vs 0.7912;
-#  - re-test after the review fixes, 10 shorter folds, against the single model `auto` then picks (logistic regression): CV F1 +0.0047 (p = 0.25, better in 8 of 10
-#    folds), CV ROC-AUC +0.0048 (p = 0.12), hold-out F1 0.7942 vs 0.7800.
-# The rule (adopt only if the CV F1 is better with p < 0.05 and the hold-out F1 is not lower) was not met, so the single model stays; the earlier note that the ensemble
-# beat the single logistic regression referred to a threshold pooled with the hold-out, which is no longer used.
-ensemble:
-  members: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost"]
-  # Per-member preprocessing overrides: ordinal encoding helped the three tree models (same notebook).
-  preprocessing:
-    random_forest: {encoder: "ordinal"}
-    hist_gradient_boosting: {encoder: "ordinal"}
-    xgboost: {encoder: "ordinal"}
-  # false = the threshold comes from out-of-fold probabilities only (the hold-out stays an independent exam). true would pool the hold-out into it
-  # (optimistic: notebooks/metrics_and_threshold.ipynb); reports/ENSEMBLE_CHECK.md shows the difference (+0.005 F1).
-  pool_holdout_threshold: false
 
 # Class weighting: none for every candidate (no class_weight). It used to be "balanced" for logistic regression, random forest and LightGBM only. Measured with the
 # full automatic selection (tuned candidates, date-gap folds): none -> logistic regression, CV F1 0.7516; balanced for all -> logistic regression, CV F1 0.7472
@@ -424,7 +405,7 @@ regression:
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
 
-# Uncertainty of the spend (src/conformal.py, src/revenue_range.py, reports/CONFORMAL.md).
+# Uncertainty of the spend (src/conformal.py, reports/CONFORMAL.md).
 # Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
 # (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
 # folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
@@ -466,17 +447,10 @@ drift:
     - "warehouse"
     - "salesperson"
 
-# Revenue range: `simulations` simulated 90-day periods (customers return with the calibrated probability, spend = prediction + one past error, one shared
-# market factor); simulation_errors "matched" draws the error among customers with a similar predicted spend (the errors depend on the level, so "pooled"
-# draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).
 conformal:
   level: 0.8
   version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions_detailed.csv
   half_life_days: 120
-  simulations: 10000
-  simulation_errors: "matched"   # "matched" or "pooled"
-  market_noise_correction: true  # subtract the sampling noise of the block averages from the market spread
-  seed: 42
 
 # Purchase history shown by `python main.py client` and the dashboard (src/history.py).
 history:

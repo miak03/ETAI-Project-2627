@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the ensemble option was removed from the pipeline afterwards (tested, not adopted).
 """Single model vs ensemble, compared fairly (reports/ENSEMBLE_CHECK.md). Everything runs from temporary configs under reports/_work/.
 
     python reports/experiments/ensemble_check.py run single      # `train` with model: "auto" (all candidates, one_se on F1)
