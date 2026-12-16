@@ -52,17 +52,18 @@ Data lives in `data/Project_data/`.
 
 **Kaggle score of the submitted file (`ATI_Group_17_Version15.csv`): 0.812.**
 
-**Tested options that are switched off or not adopted**
+**Tested options that are switched off, not adopted or removed**
 
 | Option | Result | Evidence |
 |---|---|---|
-| Ensemble (mean of four classifiers) | F1 gain not significant on 5 or 10 folds; not adopted | `reports/ENSEMBLE_CHECK.md` |
-| Walk-forward (monthly) retraining | no significant gain for the tuned model; not used | `reports/WALK_FORWARD.md` |
 | Bias correction of the spend | brings no total revenue closer to the real one; off | `reports/REGRESSOR_BIAS.md` |
 | Other imputers (KNN, MICE, missForest) | no significant change; the median stays | `notebooks/missing_values.ipynb` |
-| Other encoders and scalers | within noise or worse; target encoding and robust scaling stay | `notebooks/preprocessing_and_cross_validation.ipynb`, `notebooks/custom_scaler.ipynb` |
+| Other encoders and scalers | within noise or worse; target encoding and robust scaling stay | `notebooks/preprocessing_and_cross_validation.ipynb` |
 | Nested cross-validation | an extra estimate only (tuned scores optimistic by 0.004-0.014, measured on an earlier configuration, 3 Dec); does not change the model | `notebooks/tuning_and_ensembles.ipynb` |
-| Revenue range by simulation | analysis only, in `evaluate`; not in the client or dashboard | `reports/CONFORMAL.md` |
+| Ensemble (mean of four classifiers) | F1 gain not significant on 5 or 10 folds; tested, removed from the pipeline | `reports/ENSEMBLE_CHECK.md` (historical, commit 273fd83) |
+| Walk-forward (monthly) retraining | no significant gain for the tuned model; tested, removed from the pipeline | `reports/WALK_FORWARD.md` (historical, commit 273fd83) |
+| `LogRobustScaler` (custom scaler) | ties with the robust scaler in CV, lower on the hold-out; tested, removed from the pipeline | `notebooks/custom_scaler.ipynb` (historical, commit 273fd83) |
+| Revenue range by simulation | an analysis of the uncertainty of the total; tested, removed from the pipeline | `reports/CONFORMAL.md` (historical, commit 273fd83) |
 | AdaBoost and oblique random forest | tied in CV, weaker on the hold-out; code removed | `notebooks/tuning_and_ensembles.ipynb` |
 
 ## Project structure
@@ -86,10 +87,9 @@ small modules in `src/`; every choice is in `config.yaml`, and every run is writ
 | `src/history.py` | Purchase history of a customer (summary, purchase list, first-purchase context), shared by `client` and the dashboard. |
 | `src/commands/evaluate.py`, `src/expected_spend.py` | `evaluate`: the official expected spend (spend if "returns", else 0) scored the way the shop sees it, written to `reports/EXPECTED_SPEND.md`. |
 | `src/calibration.py`, `src/commands/calibration.py` | Probability calibration (isotonic / sigmoid) and the `calibration` command. |
-| `src/conformal.py`, `src/revenue_range.py` | Conformal intervals for the spend (plain / recency-weighted) and the simulated revenue range (evaluate report only); stored in the saved regressor (`conformal`, `revenue_simulation`). |
+| `src/conformal.py` | Conformal intervals for the spend (plain / recency-weighted), stored in the saved regressor (`conformal`). |
 | `src/drift.py` | Drift alarm: PSI of every feature the model uses (training deciles stored in the saved classifier); the alarm verdict uses only the behaviour features in `drift.alarm_features`. |
 | `src/incentive.py` | Value at risk and the three segments of the dashboard's ranked list for action. |
-| `src/walk_forward.py` | Walk-forward retraining: the 98-day rule, labels rebuilt from past purchases, month-by-month prediction. Evaluation only (`reports/WALK_FORWARD.md`): not used, no significant gain for the tuned model. |
 | `src/bias_correction.py` | Optional bias correction of the regressor's EUR prediction (`regression.bias_correction`), factor stored in the saved regressor. |
 | `reports/` | Tracked write-ups, indexed in reading order in `reports/README.md`: `FIXES_ROUND.md`, `CONFORMAL.md`, `DRIFT.md`, `WALK_FORWARD.md`, `ENSEMBLE_CHECK.md`, `REGRESSOR_BIAS.md`, `CLASSIFICATION_CHOICE.md`, `EXPLAINABILITY.md`, `CALIBRATION.md`, `EXPECTED_SPEND.md` and the generated plots / tables in `reports/explain/` and `reports/calibration/`. |
 | `src/config.py` | Loading `config.yaml` and the config hash stored in the saved models. |
@@ -141,7 +141,7 @@ python main.py --retrain  # retrains both tasks from scratch (~9 min), then pred
 **The trained models are included in the repository** (`models/classifier.joblib`, `models/regressor.joblib`: the ones behind the final Kaggle submission, `ATI_Group_17_Version15.csv`). So `python main.py` **reuses them and only predicts** (seconds); it prints `Models: REUSED`. It writes
 `results/ATI_Group_17_VersionNN.csv` (the next free number; `Version01` in a fresh clone) and `results/spend_predictions.csv` (plus `results/spend_predictions_detailed.csv`). `python main.py --retrain` retrains from scratch and overwrites the two model files; a retrained model can differ slightly on another machine. Only `train` and `--retrain` write the model files; every other command just reads them.
 
-It also retrains on its own if a model file is missing or was trained with a different config: it compares a hash of the `data`, `test_set`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `training`, `calibration`, `model`, `models`, `ensemble`, `selection`, `tuning` and `regression`
+It also retrains on its own if a model file is missing or was trained with a different config: it compares a hash of the `data`, `test_set`, `preprocessing`, `feature_engineering`, `feature_selection`, `cv`, `training`, `calibration`, `model`, `models`, `selection`, `tuning` and `regression`
 sections stored in each saved model. Changing `output` paths, `evaluation` or `nested_cv`, or editing comments, does not trigger a retraining.
 
 **Single steps** (all accept `--config <file>`)
@@ -263,10 +263,10 @@ Training is customer-weighted (`training.customer_weighting: true`): each traini
 
 The purchase month and the day of the week are circular: December is next to January and Sunday next to Monday, but as the numbers 12 and 1 (or 6 and 0) they look far apart to a model, and for linear models a single number can only express a straight-line effect over the year. With `data.cyclical_dates: true` (default) each is replaced by a pair `purchase_month_sin`, `purchase_month_cos` (angle = 2π · (month − 1) / 12) and `purchase_dayofweek_sin`, `purchase_dayofweek_cos` (2π · weekday / 7), so the two points on the circle are neighbours and a smooth seasonal pattern can be learned with two features. Set it to `false` to get the plain numbers back. The explanations add the SHAP values of a pair and show it as one feature (`purchase_month`, with the month rebuilt from the pair), so the plots and the client output stay readable; the sum is exact because SHAP values are additive.
 
-## How sure are we? Spend intervals (and a revenue range analysis)
+## How sure are we? Spend intervals
 
 The saved regressor carries **conformal intervals** for the spend of a returning customer (`conformal` block of `config.yaml`: 80% level, recency-weighted with a 120-day half-life; `reports/CONFORMAL.md`). The 80% interval is printed by `python main.py client` for a predicted returner, shown in the dashboard customer view
-and written as `spend_lower` / `spend_upper` to `results/spend_predictions_detailed.csv` (never to the Kaggle file or the official spend file). An 80% interval means: in about 80 of 100 customers like this one, the real spend is inside. `python main.py evaluate` (section 8) also has a **revenue range** by simulation (10,000 simulated 90-day periods: calibrated return probabilities, past errors, one shared market factor), as an analysis only: it is not in the client or the dashboard. Both choices (recency-weighted intervals, matched error draws) were made on the CV folds; the hold-out is the final check (`reports/CONFORMAL.md`). These blocks are stored when the regressor is trained, so train the regressor (`python main.py train --task regression`, or `python main.py --retrain`) to get them.
+and written as `spend_lower` / `spend_upper` to `results/spend_predictions_detailed.csv` (never to the Kaggle file or the official spend file). An 80% interval means: in about 80 of 100 customers like this one, the real spend is inside. The choice of the recency-weighted intervals was made on the CV folds; the hold-out is the final check (`reports/CONFORMAL.md`). The intervals are stored when the regressor is trained.
 
 ## Drift alarm
 
@@ -289,7 +289,7 @@ The deployed logistic regression is already close to calibrated: a little under-
 
 Because `train` now tunes all five models of both tasks, it takes about 9 minutes (measured: 8.8 min on a laptop). The table of scores, the cut-off and the reason for the choice are printed, saved in the run report (`results/`) and stored in the model bundle. Result for the saved models: **logistic regression** for the classification (CV F1 0.7516 ± 0.0195, CV ROC-AUC 0.7887 ± 0.0189; hold-out F1 0.7834, ROC-AUC 0.7957; threshold 0.3576) and **linear regression** for the spend (CV RMSE 2,130 ± 241 EUR against 2,046 for the best, ridge, so it is within one standard error; hold-out RMSE 2,320, MAE 1,224, R² 0.499).
 
-## Tuning and ensembles: what the evidence says
+## Tuning: what the evidence says
 
 We tested this in `notebooks/tuning_and_ensembles.ipynb` (same date-gap folds, 30 Optuna trials per model):
 
@@ -307,18 +307,18 @@ We tested this in `notebooks/feature_selection.ipynb` (the five models re-tuned 
 - `SelectKBest` (F-test, k = 15) and `SelectFromModel` (RF importance) are 0.003-0.009 F1 behind the `VoteSelector`.
 - Stability: at `min_votes = 1`, 17 features are kept in every fold; at 2, only 3; at 3, only 1. So we set `feature_selection.min_votes` to **1** (tuning already chose 1 for every model; this only changes runs with tuning off).
 - 20 added pure-noise columns cost 0.004-0.015 AUC without a selector, and the `VoteSelector` gives every one of them 0 votes. We see it as insurance for features we might add later.
-- Following a suggestion from our practical teacher, we wrote a custom scaler, `LogRobustScaler` (`preprocessing.scaler: log_robust`), which applies a signed log to the skewed columns before the robust scaling (`notebooks/custom_scaler.ipynb`). It ties with `robust`: CV F1 changes by at most ±0.002 (p ≥ 0.38), but hold-out F1 is lower for all four ensemble models. The 1-99% clipping already removes most of what the log would fix. We keep it as an option; the config stays on `robust`.
+- Following a suggestion from our practical teacher, we wrote a custom scaler, `LogRobustScaler`, which applies a signed log to the skewed columns before the robust scaling (`notebooks/custom_scaler.ipynb`). It ties with `robust`: CV F1 changes by at most ±0.002 (p ≥ 0.38), but hold-out F1 is lower for all four ensemble models. The 1-99% clipping already removes most of what the log would fix. Tested, then removed from the pipeline (historical, commit 273fd83).
 - XGBoost with the `gamma` and `reg_alpha` brakes from the Week 8 class: +0.003 CV F1 (p = 0.55), -0.001 backtest F1. We did not add them.
 
-## Averaging the classifiers: the ensemble option
+## Averaging the classifiers: the ensemble (tested, not adopted)
 
 In `notebooks/combining_models.ipynb` we tested the small gains of our earlier notebooks together, against the logistic regression that `auto` deploys:
 
 - Every way of combining the four tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) beats the single logistic regression in the folds, the backtest and the hold-out. The F1 gains aren't significant on 5 folds, but they agree everywhere.
 - The variant we chose: the plain mean of the four models' probabilities, with ordinal encoding for the three tree models. CV ROC-AUC goes from 0.788 to 0.794 (p = 0.016), backtest F1 from 0.752 to 0.757, hold-out F1 from 0.794 to 0.801, and the F1 spread across folds drops from 0.024 to 0.017. Rank averaging ties with it; stacking gives the random forest a negative weight and is no better.
-- It is available as `model: "ensemble"` (config block `ensemble`; `src/model.py` `MeanEnsemble`).
+- The option was removed from the pipeline after the check below (historical, commit 273fd83).
 
-**Outcome: tested, not adopted.** The gains above used a threshold chosen on the out-of-fold and hold-out probabilities pooled, so the hold-out was not an independent check. We repeated the comparison against the deployed model with thresholds from out-of-fold probabilities only (`reports/ENSEMBLE_CHECK.md`): on 5 folds, against the random forest deployed at the time, CV F1 +0.002 (paired p = 0.42); on 10 folds, against the logistic regression, CV F1 +0.005 (p = 0.25), hold-out F1 0.794 vs 0.780. Neither gain is significant on F1, so the single model stays (`ensemble.pool_holdout_threshold` is `false`).
+**Outcome: tested, not adopted.** The gains above used a threshold chosen on the out-of-fold and hold-out probabilities pooled, so the hold-out was not an independent check. We repeated the comparison against the deployed model with thresholds from out-of-fold probabilities only (`reports/ENSEMBLE_CHECK.md`): on 5 folds, against the random forest deployed at the time, CV F1 +0.002 (paired p = 0.42); on 10 folds, against the logistic regression, CV F1 +0.005 (p = 0.25), hold-out F1 0.794 vs 0.780. Neither gain is significant on F1, so the single model stays.
 
 ## The spend regressor: what carries over from the classifier
 
@@ -329,7 +329,7 @@ Following the Week 9 class (change one thing about the problem and see which ass
 - **Ordinal encoding for trees doesn't carry over:** CV RMSE is worse for all four tree models (not significant).
 - **Trees vs linear:** tied in the CV, but every tree model is about 400 EUR worse on the hold-out (RMSE 2,690-2,750 against 2,320). Spending grows over time, and a tree can't predict beyond what it saw in training, while a linear model extrapolates. So linear regression, which `auto` picks, is the right choice.
 - **Ridge (a new candidate we added):** CV RMSE 2,046 against 2,127 EUR (p = 0.40) and a better ranking in every fold, but tied on the hold-out. The one-standard-error rule still picks linear regression, so it changes nothing deployed.
-- **Averaging regressors:** linear + Ridge is the best on the hold-out (RMSE 2,302), but the gain over linear alone is small (p = 0.24). Averaging in tree models costs about 260 EUR on the hold-out, so we did not add an ensemble option for the regressor.
+- **Averaging regressors:** linear + Ridge is the best on the hold-out (RMSE 2,302), but the gain over linear alone is small (p = 0.24). Averaging in tree models costs about 260 EUR on the hold-out, so we did not average regressors.
 - **Ranking for prioritising big spenders:** every regressor puts 54-56% of the hold-out's real spend in its top 20% of customers (Spearman 0.66-0.70), so the choice of regressor matters little for that use.
 
 ## Missing values: what the evidence says
@@ -373,7 +373,7 @@ We tested this in `notebooks/metrics_and_threshold.ipynb` (tuned models; each th
 
 - A tuned F1 threshold is worth 0.02-0.05 F1 over a fixed 0.5, more than the difference between any two tuned models. No tuned rule (all folds, last 2 folds, plateau centre, prior shift to the latest rate) was reliably better than using all out-of-fold probabilities; the "recent" rules follow the last CV fold, which has the lowest return rate (0.50), and lose on the hold-out (0.60). The threshold therefore comes from all out-of-fold probabilities (the unused "recent" option has been removed).
 - At the time of the notebook `class_weight="balanced"` was slightly better; a later re-test with the full automatic selection found no significant difference, so **no class weights are used now** (`reports/FIXES_ROUND.md`, A3). Tuning on average precision instead of ROC-AUC gives nothing; moving the CV cuts by ±45 days changes the estimates by ≤ 0.008 and not the ranking.
-- Averaging the probabilities of the four strongest tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) ties for the best F1 and is the least sensitive to the threshold rule. We followed this up in `notebooks/combining_models.ipynb` (see the ensemble option above).
+- Averaging the probabilities of the four strongest tuned models (logistic regression, random forest, HistGradientBoosting, XGBoost) ties for the best F1 and is the least sensitive to the threshold rule. We followed this up in `notebooks/combining_models.ipynb` (see the ensemble section above).
 - The deployed classifier predicts 72% of the Kaggle test purchases to return (56% of the training purchases did).
 
 ## Nested cross-validation (optional)
