@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the revenue-range simulation (src/revenue_range.py) was removed from the pipeline afterwards (tested, not adopted).
 """B2: conformal intervals for the spend (plain vs weighted) and the simulated revenue range, evaluated on the locked hold-out (reports/CONFORMAL.md).
 
     python reports/experiments/conformal_eval.py

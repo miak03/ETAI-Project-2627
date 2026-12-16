@@ -405,7 +405,7 @@ regression:
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
 
-# Uncertainty of the spend (src/conformal.py, src/revenue_range.py, reports/CONFORMAL.md).
+# Uncertainty of the spend (src/conformal.py, reports/CONFORMAL.md).
 # Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
 # (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
 # folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
@@ -447,17 +447,10 @@ drift:
     - "warehouse"
     - "salesperson"
 
-# Revenue range: `simulations` simulated 90-day periods (customers return with the calibrated probability, spend = prediction + one past error, one shared
-# market factor); simulation_errors "matched" draws the error among customers with a similar predicted spend (the errors depend on the level, so "pooled"
-# draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).
 conformal:
   level: 0.8
   version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions_detailed.csv
   half_life_days: 120
-  simulations: 10000
-  simulation_errors: "matched"   # "matched" or "pooled"
-  market_noise_correction: true  # subtract the sampling noise of the block averages from the market spread
-  seed: 42
 
 # Purchase history shown by `python main.py client` and the dashboard (src/history.py).
 history:
