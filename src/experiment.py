@@ -15,7 +15,6 @@ from datetime import datetime
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_auc_score
 from sklearn.pipeline import Pipeline
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.exceptions import ConvergenceWarning
@@ -34,7 +33,7 @@ from src.metrics import (
     oof_classification_report,
     regression_metrics,
 )
-from src.model import MeanEnsemble, build_pipeline
+from src.model import build_pipeline
 from src.results import cleaning_report
 from src.signal_check import detect_noise
 from src.splits import describe_splits, make_splits
@@ -66,9 +65,7 @@ def _release_cache(pipeline, memory) -> None:
 
 
 def kept_features(pipeline) -> list:
-    """Names of the features the fitted pipeline's model actually sees (for an ensemble: seen by any member)."""
-    if isinstance(pipeline, MeanEnsemble):
-        return list(dict.fromkeys(n for _, member in pipeline.members for n in kept_features(member)))
+    """Names of the features the fitted pipeline's model actually sees."""
     names = pipeline.named_steps["prep"].get_feature_names_out()
     names = [n.split("__", 1)[1] for n in names]
     if "select" in pipeline.named_steps:
@@ -228,68 +225,6 @@ def assess_classifier(ctx: dict, model_name: str, log=print) -> dict:
             "threshold": threshold, "fold_f1": fold_f1, "fold_f1_rolling": rolling,
             "floor_holdout_f1": floor_holdout_f1, "holdout": holdout, "kept": kept,
             "best_params": best_params, "row": row, "nested_folds": folds, "report": "\n".join(report)}
-
-
-def assess_ensemble(ctx: dict, log=print) -> dict:
-    """Assess the mean of the `ensemble.members` (each tuned and assessed as `assess_classifier` does).
-
-    Each member may override preprocessing settings (`ensemble.preprocessing`, e.g. ordinal encoding for the
-    trees). The ensemble's out-of-fold and hold-out probabilities are the members' means; its threshold is the
-    F1-optimal one of the out-of-fold probabilities, or of the out-of-fold and hold-out probabilities pooled
-    (`ensemble.pool_holdout_threshold`; the hold-out is the period closest to the test set, see notebooks/metrics_and_threshold.ipynb). Returns the same
-    keys as `assess_classifier`; the pipeline is a MeanEnsemble of the members fitted on the training part
-    (`refit` refits it on every row).
-    """
-    config = ctx["config"]
-    ens = config["ensemble"]
-    y_train, y_hold, cv = ctx["y_train"].to_numpy(), ctx["y_holdout"].to_numpy(), ctx["cv"]
-    members = []
-    for name in ens["members"]:
-        override = ens.get("preprocessing", {}).get(name) or {}
-        log(f"--- assessing ensemble member {name}" + (f" (preprocessing {override})" if override else "") + " ---")
-        members.append(assess_classifier({**ctx, "prep": {**ctx["prep"], **override}}, name, log=log))
-
-    oof = np.mean([m["oof"] for m in members], axis=0)
-    holdout_prob = np.mean([m["pipeline"].predict_proba(ctx["X_holdout"])[:, 1] for m in members], axis=0)
-    valid = ~np.isnan(oof)
-    thresholds = {"out-of-fold": f1_threshold(ctx["y_train"], oof),
-                  "pooled with the hold-out": f1_threshold(np.r_[y_train[valid], y_hold], np.r_[oof[valid], holdout_prob])}
-    pooled = ens.get("pool_holdout_threshold", True)
-    threshold = thresholds["pooled with the hold-out" if pooled else "out-of-fold"]
-    fold_f1 = fold_f1_at_threshold(ctx["y_train"], oof, cv, threshold)
-    rolling = rolling_fold_f1(ctx["y_train"], oof, cv)
-    fold_auc = np.array([roc_auc_score(y_train[va], oof[va]) for _, va in cv])
-    holdout = classification_metrics(ctx["y_holdout"], holdout_prob, threshold)
-    log(f"  ensemble ({len(members)} members): CV roc_auc {fold_auc.mean():.4f} ± {fold_auc.std():.4f} · "
-        f"CV f1 {fold_f1.mean():.4f} ± {fold_f1.std():.4f} · hold-out f1 {holdout['f1']:.4f} · roc_auc {holdout['roc_auc']:.4f} "
-        f"(threshold {threshold:.4f}, {'pooled with the hold-out' if pooled else 'out-of-fold only'})")
-
-    lines = [f"{'=' * 70}", f"Ensemble: mean of {', '.join(ens['members'])}",
-             "member preprocessing overrides: " + str(ens.get("preprocessing") or {}), "",
-             f"{'':26s} {'CV ROC-AUC':>10s} {'CV F1':>8s} {'hold-out F1':>12s} {'hold-out AUC':>13s}"]
-    for m in members:
-        lines.append(f"{m['name']:26s} {m['row']['mean']:10.4f} {m['row']['cv_f1']:8.4f} {m['holdout']['f1']:12.4f} {m['holdout']['roc_auc']:13.4f}")
-    lines += [f"{'ensemble (mean)':26s} {fold_auc.mean():10.4f} {fold_f1.mean():8.4f} {holdout['f1']:12.4f} {holdout['roc_auc']:13.4f}",
-              "", "Thresholds: " + ", ".join(f"{k} {v:.4f}" for k, v in thresholds.items())
-              + f"; used {threshold:.4f} ({'pooled' if pooled else 'out-of-fold'})",
-              "(the members' F1 above is at their own thresholds; the ensemble's is at its own threshold)"]
-    report = "\n\n".join(m["report"] for m in members) + "\n\n" + "\n".join(lines)
-
-    row = {**members[0]["row"], "run": datetime.now().strftime("%Y%m%d_%H%M%S_") + "ensemble", "model": "ensemble",
-           "tuned": all(m["row"]["tuned"] for m in members), "mean": fold_auc.mean(), "std": fold_auc.std(),
-           "oof_f1": np.nan, "cv_f1": fold_f1.mean(), "cv_f1_std": fold_f1.std(), "cv_f1_rolling": rolling.mean(),
-           "cv_f1_rolling_std": rolling.std(), "threshold": threshold,
-           **{f"holdout_{k}": v for k, v in holdout.items()},
-           "tuned_params": str({m["name"]: m["best_params"] for m in members}),
-           **{f"fold_{i}": s for i, s in enumerate(fold_auc, start=1)}}
-    fold_scores = pd.DataFrame({"validation": fold_auc})
-    pipeline = MeanEnsemble([(m["name"], m["pipeline"]) for m in members])
-    return {"name": "ensemble", "pipeline": pipeline, "fold_scores": fold_scores, "oof": oof,
-            "threshold": threshold, "fold_f1": fold_f1, "fold_f1_rolling": rolling,
-            "floor_holdout_f1": members[0]["floor_holdout_f1"],
-            "holdout": holdout, "kept": kept_features(pipeline),
-            "best_params": {m["name"]: m["best_params"] for m in members}, "row": row, "nested_folds": None,
-            "members": [m["name"] for m in members], "report": report}
 
 
 def _selection_text(pipeline) -> str:

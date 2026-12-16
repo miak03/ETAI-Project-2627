@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the ensemble option was removed from the pipeline afterwards (tested, not adopted).
 """Can the ensemble be explained by averaging the four members' SHAP values on the PROBABILITY scale? (prototype, nothing in src/ uses it)
 
     python reports/experiments/ensemble_shap_feasibility.py

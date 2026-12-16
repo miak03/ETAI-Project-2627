@@ -1,3 +1,5 @@
+*Historical: ran against commit 273fd83; the ensemble option was removed from the pipeline afterwards (tested, not adopted).*
+
 # Ensemble or single model? A fair check
 
 *Earlier round: where this report says "deployed" classifier it means the random forest of that time; the final classifier is the logistic regression (see the README).*
