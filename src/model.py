@@ -5,7 +5,7 @@
 """
 import numpy as np
 from lightgbm import LGBMClassifier, LGBMRegressor
-from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.base import BaseEstimator
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import (
     GradientBoostingClassifier,
@@ -16,7 +16,7 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.feature_selection import SelectorMixin
-from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.utils.validation import has_fit_parameter
 from xgboost import XGBClassifier, XGBRegressor
@@ -37,7 +37,6 @@ _MODELS = {
     # regression
     "LinearRegression": LinearRegression,
     "Ridge": Ridge,                                  # regularised linear regression (tested in notebooks/spend_regression.ipynb)
-    "ElasticNet": ElasticNet,
     "RandomForestRegressor": RandomForestRegressor,
     "HistGradientBoostingRegressor": HistGradientBoostingRegressor,
     "XGBRegressor": XGBRegressor,
@@ -113,33 +112,6 @@ class CustomerWeightedPipeline(Pipeline):
             weights = 1.0 / counts.to_numpy()
             params[f"{self.steps[-1][0]}__sample_weight"] = weights * len(weights) / weights.sum()
         return super().fit(X, y, **params)
-
-
-class MeanEnsemble(ClassifierMixin, BaseEstimator):
-    """The plain mean of several fitted pipelines' probabilities (`model: "ensemble"`, config `ensemble`).
-
-    `members` is a list of (name, pipeline). Each member keeps its own preprocessing (e.g. ordinal encoding for
-    the trees), feature selection, customer weighting and tuned hyperparameters; `fit` refits every member on
-    the same rows, `predict_proba` averages them row by row (each test row on its own, never across rows).
-    We tested it in notebooks/combining_models.ipynb: the mean of four tuned models was slightly ahead of the single
-    logistic regression; rank averaging and stacking were no better. The later fair comparison found no significant F1 gain, so it is
-    not adopted (reports/ENSEMBLE_CHECK.md).
-    """
-
-    def __init__(self, members):
-        self.members = members
-
-    def fit(self, X, y=None):
-        for _, member in self.members:
-            member.fit(X, y)
-        self.classes_ = self.members[0][1].classes_
-        return self
-
-    def predict_proba(self, X):
-        return np.mean([member.predict_proba(X) for _, member in self.members], axis=0)
-
-    def predict(self, X):
-        return self.classes_[(self.predict_proba(X)[:, 1] >= 0.5).astype(int)]
 
 
 def build_pipeline(preprocessing_config: dict, model_config: dict, selection_config: dict | None = None,

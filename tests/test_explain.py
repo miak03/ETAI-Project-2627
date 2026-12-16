@@ -88,32 +88,6 @@ def test_multiclass_classification_fails_clearly():
         ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
 
 
-def test_onehot_names_map_back_to_original_features():
-    X, y = _data()
-    prep = {**PREP, "encoder": "onehot"}
-    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
-    names, sources = transformed_feature_metadata(pipe)
-    assert "cat_x" in names
-    assert sources[names.index("cat_x")] == "cat"
-
-    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
-    ex = explainer.explain(X.iloc[:12], check_additivity=False)
-    assert ex.raw["cat_x"].tolist() == X.iloc[:12]["cat"].tolist()
-
-
-@pytest.mark.parametrize("encoder", ["onehot", "ordinal", "count", "target"])
-def test_supported_encoders_handle_missing_and_unseen_categories(encoder):
-    X, y = _data(n=120)
-    prep = {**PREP, "encoder": encoder}
-    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
-    scoring = X.iloc[:10].copy()
-    scoring["cat"] = ["new_level"] * 5 + [None] * 5
-    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(40, random_state=0))
-    ex = explainer.explain(scoring, check_additivity=False)
-    assert ex.values.shape[0] == 10
-    assert ex.output.shape == (10,)
-
-
 def test_feature_selection_count_names_and_order_are_validated():
     X, y = _data()
     pipe = build_pipeline(
@@ -191,10 +165,7 @@ def test_saved_models_additivity():
     paths = [Path(config["output"]["classifier_path"]), Path(config["output"]["regressor_path"])]
     if not all(p.exists() for p in paths):
         pytest.skip("models not trained")
-    from src.config import config_hash
     bundles = [joblib.load(p) for p in paths]
-    if any(b.get("config_hash") != config_hash(config) for b in bundles):
-        pytest.skip("saved models were trained with another config (run python main.py --retrain)")
     X = scoring_X(load_data(config["data"]["test_path"]).head(6), config)
     for bundle, task, tol in zip(bundles, ("classification", "regression"), (1e-2, 1e-6)):
         explainer = ModelExplainer(bundle, background_rows(config, task, 60, 0))

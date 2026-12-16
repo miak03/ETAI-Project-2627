@@ -22,7 +22,6 @@ from scipy.special import logit
 from scipy.stats import spearmanr
 from sklearn.ensemble import ExtraTreesClassifier, ExtraTreesRegressor, RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
-from sklearn.preprocessing import OneHotEncoder
 
 from src.data import classification_xy, load_training_data, regression_xy
 
@@ -38,24 +37,11 @@ _SHAP_NATIVE = (LogisticRegression, LinearRegression, Ridge, RandomForestClassif
 # --------------------------------------------------------------------------------------------------
 
 def transformed_feature_metadata(pipeline) -> tuple:
-    """Model-input names and the original columns they display values from."""
+    """Model-input names and the original columns they display values from (target encoding keeps one column per feature)."""
     prep = pipeline.named_steps["prep"]
     transformed = [n.split("__", 1)[1] for n in prep.get_feature_names_out()]
 
-    source_by_name = {}
-    categorical = prep.named_transformers_.get("categorical")
-    if isinstance(categorical, object) and hasattr(categorical, "named_steps"):
-        encoder = categorical.named_steps.get("encode")
-        if isinstance(encoder, OneHotEncoder):
-            cat_features = getattr(prep, "transformers_", ())
-            cat_columns = next((columns for name, _, columns in cat_features if name == "categorical"), ())
-            cat_columns = list(cat_columns)
-            for i, feature in enumerate(cat_columns):
-                level_names = encoder.get_feature_names_out([feature])
-                for level_name in level_names:
-                    source_by_name[str(level_name)] = feature
-
-    sources = [source_by_name.get(name, name) for name in transformed]
+    sources = list(transformed)
     if "select" in pipeline.named_steps:
         keep = pipeline.named_steps["select"].get_support()
         if len(keep) != len(transformed):
