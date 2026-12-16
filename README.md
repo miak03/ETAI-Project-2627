@@ -275,7 +275,7 @@ It also compares the share of predicted returners with the training return rate;
 
 ## Two views of the scored customers (dashboard)
 
-**Segment overview** (purchases and customers) shows how the scored records split into four groups by the return decision and the predicted spend. **Ranked list for action** says who to look at first: it ranks the scored customers (each once, latest uploaded purchase) by **value at risk** = (1 - calibrated probability of returning) x predicted spend if returning, and puts each into one of three plain segments:
+**Segment overview** (purchases and customers) shows how the scored records split into three groups by the return decision and the predicted spend. **Ranked list for action** says who to look at first: it ranks the scored customers (each once, latest uploaded purchase) by **value at risk** = (1 - calibrated probability of returning) x predicted spend if returning, and puts each into one of three plain segments:
 **Likely to return** (calibrated probability at or above the calibrated decision threshold), **At risk and valuable** (below the threshold and a predicted spend in the top half of the scored customers) and **At risk, low value**
 (below the threshold, bottom half). It shows the number of customers and the total value at risk per segment, a sortable table with a one-line explanation of every column, and a CSV download of the "At risk and valuable" list (`src/incentive.py`). The suggested actions in both views are business hypotheses for review: the model does not estimate the effect of an intervention.
 
