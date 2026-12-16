@@ -151,7 +151,7 @@ python main.py train                            # assess all models, pick one by
 python main.py train --task classification      # only one task (classification | regression | both)
 python main.py predict                          # Kaggle submission + spend predictions for test.csv
 python main.py client --id 10000006             # one purchase from test.csv
-python main.py client --file new_purchase.csv   # purchase(s) with the columns of test.csv
+python main.py client --file data/new_purchase_example.csv   # example file: one test.csv purchase with a made-up ID
 python main.py client --id 10000006 --history all   # list all of the customer's purchases (default: the last 10; --history 25 = the last 25)
 python main.py client --id 10000006 --since 2025    # only the customer's purchases from 2025 on
 python main.py client --json '{"customer_id": 519184, "Total Bruto": 582.05, "prior_purchase_count": 122}'
@@ -358,7 +358,7 @@ Following the Week 10 class, we made the numeric imputer a setting (`preprocessi
 |---|---|---|
 | the whole test set | `python main.py predict` | `results/ATI_Group_17_VersionNN.csv` (`ID`, `repeat_purchase_90d`), `results/spend_predictions.csv` (predicted returners: `ID`, `repeat_purchase_90d`, `spend_next_90d`), `results/spend_predictions_detailed.csv` (the same plus the 80% range `spend_lower` / `spend_upper` and `reason_1` to `reason_3`), and the drift table in the terminal |
 | one purchase of `test.csv` | `python main.py client --id 10000006` | probability, decision, spend with its 80% range, purchase history and main reasons, printed |
-| your own purchase(s) | `python main.py client --file new_purchase.csv` or `--json '{...}'` (quoting: see above) | the same, for each row |
+| your own purchase(s) | `python main.py client --file data/new_purchase_example.csv` (an example file; use your own with the columns of `test.csv`) or `--json '{...}'` (quoting: see above) | the same, for each row |
 | a whole file, on screen | `python main.py dashboard`, then upload the CSV | predictions for every row, segment overview, ranked list for action, drift check and CSV downloads |
 
 `reason_1`, `reason_2` and `reason_3` in `spend_predictions_detailed.csv` are the three largest SHAP contributions of the classifier for that purchase, largest first, written as for example `purchase_count_365d (+0.12 log-odds)`: a positive number raised the score of returning and a negative one lowered it (`exp` of it multiplies the odds). They describe what the model used, not what causes a customer to return. The Kaggle submission keeps exactly the two columns `ID` and `repeat_purchase_90d`, and the official spend file exactly the three columns of the brief.
