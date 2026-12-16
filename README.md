@@ -1,4 +1,7 @@
 # ETAI-Project-2627
+
+**Repository:** https://github.com/miak03/ETAI-Project-2627 (get it with `git clone https://github.com/miak03/ETAI-Project-2627.git` and `cd ETAI-Project-2627`, then follow the setup below; the submitted zip contains the same code).
+
 Everything &amp; Then Some. Will They Return, and How Much Will They Spend?
 
 Using only information available at the time of a purchase, how well can we predict whether the customer will purchase again within 90 days?
