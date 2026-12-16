@@ -16,7 +16,7 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.feature_selection import SelectorMixin
-from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.utils.validation import has_fit_parameter
 from xgboost import XGBClassifier, XGBRegressor
@@ -37,7 +37,6 @@ _MODELS = {
     # regression
     "LinearRegression": LinearRegression,
     "Ridge": Ridge,                                  # regularised linear regression (tested in notebooks/spend_regression.ipynb)
-    "ElasticNet": ElasticNet,
     "RandomForestRegressor": RandomForestRegressor,
     "HistGradientBoostingRegressor": HistGradientBoostingRegressor,
     "XGBRegressor": XGBRegressor,
