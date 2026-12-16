@@ -90,17 +90,9 @@ test_set:
   random_state: 42
 
 preprocessing:
-  # Encoder for the categoricals (target / onehot / ordinal / count) and scaler for the numerics (robust / standard /
-  # minmax / none). target + robust is within noise of the best pair on the date-gap folds, no scaling is clearly worse
-  # for logistic regression, and trees don't depend on either (notebooks/preprocessing_and_cross_validation.ipynb).
-  encoder: "target"
-  scaler: "robust"
-  numeric_strategy: "median"      # median | mean | knn | iterative (MICE) | random_forest (missForest); notebooks/missing_values.ipynb
-  knn_neighbors: 5                # knn
-  imputer_max_iter: 10            # iterative: rounds over the columns
-  imputer_forest_iter: 3          # random_forest: rounds (each round grows one forest per column with gaps, so it is slow)
-  imputer_n_estimators: 20        # random_forest: trees per column
-  # "most_frequent", or "constant" to make missing categories their own level (categorical_fill_value).
+  # The adopted preprocessing (the alternatives were tested and did not help): median imputation, 1-99% winsorizing
+  # and robust scaling for the numerics; missing categories as their own level, rare levels grouped into "other" and
+  # target encoding for the categoricals.
   categorical_strategy: "constant"
   categorical_fill_value: "missing"
   # Group categorical levels with fewer training rows than this into "other" (fitted per fold); null = off.
@@ -205,28 +197,8 @@ evaluation:
   top_customers: 10
 
 # The classifier `train` deploys: "auto" = `train` assesses every model below and picks one with `selection`;
-# a model name pins that model. `assess` needs a name (--model or here); `compare` assesses all of them.
-# Assess one model with: python main.py assess --model <name>
-# "ensemble" = the mean of the models in `ensemble` below (an option, not the default: see that block).
+# a model name pins that model (only it is assessed).
 model: "auto"
-
-# model: "ensemble": the probabilities of these tuned models are averaged (src/model.py MeanEnsemble). An option, NOT the default.
-# What we measured (reports/ENSEMBLE_CHECK.md), both times on the same date-gap folds with every threshold taken from out-of-fold probabilities only:
-#  - against the deployed random forest, 5 folds: CV F1 +0.0023 (paired p = 0.42), CV ROC-AUC +0.0087 (p = 0.03, corrected 0.16), hold-out F1 0.8005 vs 0.7912;
-#  - re-test after the review fixes, 10 shorter folds, against the single model `auto` then picks (logistic regression): CV F1 +0.0047 (p = 0.25, better in 8 of 10
-#    folds), CV ROC-AUC +0.0048 (p = 0.12), hold-out F1 0.7942 vs 0.7800.
-# The rule (adopt only if the CV F1 is better with p < 0.05 and the hold-out F1 is not lower) was not met, so the single model stays; the earlier note that the ensemble
-# beat the single logistic regression referred to a threshold pooled with the hold-out, which is no longer used.
-ensemble:
-  members: ["logistic_regression", "random_forest", "hist_gradient_boosting", "xgboost"]
-  # Per-member preprocessing overrides: ordinal encoding helped the three tree models (same notebook).
-  preprocessing:
-    random_forest: {encoder: "ordinal"}
-    hist_gradient_boosting: {encoder: "ordinal"}
-    xgboost: {encoder: "ordinal"}
-  # false = the threshold comes from out-of-fold probabilities only (the hold-out stays an independent exam). true would pool the hold-out into it
-  # (optimistic: notebooks/metrics_and_threshold.ipynb); reports/ENSEMBLE_CHECK.md shows the difference (+0.005 F1).
-  pool_holdout_threshold: false
 
 # Class weighting: none for every candidate (no class_weight). It used to be "balanced" for logistic regression, random forest and LightGBM only. Measured with the
 # full automatic selection (tuned candidates, date-gap folds): none -> logistic regression, CV F1 0.7516; balanced for all -> logistic regression, CV F1 0.7472
@@ -314,15 +286,6 @@ tuning:
       model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
       select__min_votes: {type: int, low: 1, high: 3}
 
-# Optional honest estimate of "tune with Optuna, then refit" (slow; the final model is not affected).
-# Every outer date-gap fold is tuned on inner date-gap folds built from its own training rows.
-nested_cv:
-  enabled: false
-  n_trials: 15   # the full run used 15 (30 would not fit the time budget: ~34 min for the classification at 15)
-  # Runs for every classifier `assess` / `compare` assesses (choose them with --model / --models).
-  # An inner fold needs at least this many training rows (and both classes), else fewer inner splits.
-  min_inner_train_rows: 300
-
 output:
   results_dir: "results"
   # One row per assessed model (assess / compare / train), appended run after run.
@@ -337,24 +300,12 @@ output:
   # Prefix for the versioned Kaggle submission files (e.g. ATI_Group_17_Version01.csv).
   submission_prefix: "ATI_Group_17"
 
-# Probability calibration of the classifier (src/calibration.py, reports/CALIBRATION.md). The calibrator is fitted on the
-# out-of-fold probabilities of the date-gap folds (training part) and stored next to the model. It is monotone, so the
-# decision threshold and the Kaggle submission keep using the raw probabilities (calibration did not improve CV F1);
-# the calibrated probability is used where a probability is multiplied: the dashboard's value-weighted spend.
-calibration:
-  method: "isotonic"   # "isotonic", "sigmoid" or null (no calibrator)
-
 # Phase 3: regression on `spend_next_90d`, only for customers who actually returned.
 regression:
   target: "spend_next_90d"
   # The regressor `train` deploys ("auto" = chosen by `selection`, or a model name below). The no-model floor (always the median
   # training spend, same folds) is reported with every run.
   model: "auto"
-  # Bias correction of the EUR prediction (src/bias_correction.py, reports/REGRESSOR_BIAS.md): "none" = plain expm1 of the log-scale
-  # prediction (about the median spend, so totals come out low); "smearing" = Duan: exp(prediction) x mean(exp(residual)) - 1;
-  # "ratio" = expm1(prediction) x sum(real) / sum(predicted). The factor is estimated on the out-of-fold predictions of the
-  # date-gap folds (training part), applied to every candidate during model selection, and stored in the saved regressor.
-  bias_correction: "none"
   # Train/select on log1p(spend); final metrics are reported on the original EUR scale.
   log_target: true
   models:
@@ -424,72 +375,7 @@ regression:
         model__reg_alpha: {type: float, low: 0.0001, high: 10.0, log: true}
         select__min_votes: {type: int, low: 1, high: 3}
 
-# Uncertainty of the spend (src/conformal.py, src/revenue_range.py, reports/CONFORMAL.md).
-# Intervals: split conformal on the log scale from the out-of-fold errors of the regressor (returners only). "weighted" trusts recent errors more
-# (weights 0.5 ** (age / half_life_days); Barber, Candes, Ramdas & Tibshirani 2023); "plain" weights all errors equally. The half-life was chosen on the CV
-# folds only (each fold calibrated with the earlier folds, target coverage `level`): 120 days. "auto" would choose it again at train time.
-# Drift alarm (src/drift.py; predict and the dashboard): PSI is shown for every feature the classifier uses, but the alarm is decided only on these
-# BEHAVIOUR features. Reason: the cumulative history features (prior_*, customer_since_year, customer_tenure_days) and the calendar features grow or
-# change by construction as customers get older and seasons change, so their PSI is large even when behaviour is unchanged (reports/DRIFT.md).
-drift:
-  alarm_features:
-    - "days_since_previous_purchase"
-    - "purchase_frequency"
-    - "recency_ratio"
-    - "gap_regularity"
-    - "recent_activity_ratio"
-    - "spend_momentum"
-    - "avg_recent_order_value"
-    - "avg_item_value"
-    - "discount_rate"
-    - "tax_rate"
-    - "shipping_rate"
-    - "cost_ratio"
-    - "spend_30d"
-    - "spend_90d"
-    - "spend_180d"
-    - "spend_365d"
-    - "purchase_count_30d"
-    - "purchase_count_90d"
-    - "purchase_count_180d"
-    - "purchase_count_365d"
-    - "Total Bruto"
-    - "Total Imp_"
-    - "Total Portes"
-    - "Total Desc_ Global"
-    - "Total Desc_ Linha"
-    - "Custo"
-    - "N_ Detalhes"
-    - "invoice_count_current_purchase"
-    - "payment_type"
-    - "transport_method"
-    - "warehouse"
-    - "salesperson"
-
-# Revenue range: `simulations` simulated 90-day periods (customers return with the calibrated probability, spend = prediction + one past error, one shared
-# market factor); simulation_errors "matched" draws the error among customers with a similar predicted spend (the errors depend on the level, so "pooled"
-# draws overstate the total: expected total +40% vs the real one on the hold-out, +7% matched).
-conformal:
-  level: 0.8
-  version: "weighted"            # "weighted" or "plain": the one used by client / dashboard / spend_predictions_detailed.csv
-  half_life_days: 120
-  simulations: 10000
-  simulation_errors: "matched"   # "matched" or "pooled"
-  market_noise_correction: true  # subtract the sampling noise of the block averages from the market spread
-  seed: 42
-
-# Purchase history shown by `python main.py client` and the dashboard (src/history.py).
-history:
-  # A new customer's first purchase is "high-volume" when its gross amount is at or above this quantile of the first-purchase amounts
-  # of the training data; then the client / dashboard also show the purchase details, how similar first-time buyers behaved and the reasons.
-  high_volume_first_purchase_quantile: 0.90
-  # Similar first-time buyers = same region AND same amount quartile; with fewer customers than this, fall back to the same quartile
-  # in any region, then to all first-time buyers.
-  min_similar_group: 30
-  # Purchases listed by the client by default (--history all / --history N / --since YEAR change it).
-  default_last_n: 10
-
-# `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client / dashboard reasons.
+# `python main.py explain`: SHAP explanations of the saved models (src/explain.py), client reasons.
 explain:
   background_size: 200      # random training rows SHAP averages over (the "typical customer" reference)
   n_top: 15                # features shown in the bar / beeswarm plots

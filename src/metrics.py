@@ -7,7 +7,6 @@ are ranked by.
 """
 import numpy as np
 import pandas as pd
-from scipy import stats
 from sklearn.metrics import (
     accuracy_score,
     average_precision_score,
@@ -98,26 +97,6 @@ def cross_validate_pipeline(pipeline, X, y, cv, scorers: dict, selection_metric:
         else:
             oof[val_idx] = estimator.predict_proba(X.iloc[val_idx])[:, 1]
     return fold_scores, oof
-
-
-def corrected_paired_test(scores_a, scores_b, test_train_ratio: float) -> dict:
-    """Corrected paired t-test (Nadeau & Bengio, 2003) for two models scored on the same CV folds.
-
-    Folds share most of their training rows, so their scores are correlated and the plain t-test is
-    overconfident; the variance of the differences is inflated by `test_train_ratio` (validation rows /
-    training rows per fold). Returns the mean difference (a - b), the folds a wins, t and the p-value.
-    """
-    diff = np.asarray(scores_a, dtype=float) - np.asarray(scores_b, dtype=float)
-    k = len(diff)
-    se = np.sqrt((1 / k + test_train_ratio) * diff.var(ddof=1))
-    t = float(diff.mean() / se) if se > 0 else 0.0
-    p_value = float(2 * stats.t.sf(abs(t), df=k - 1))
-    return {"mean_diff": float(diff.mean()), "wins": f"{int((diff > 0).sum())}/{k}", "t": t, "p_value": p_value}
-
-
-def validation_train_ratio(cv) -> float:
-    """Mean (validation rows / training rows) over the folds, for the corrected paired t-test."""
-    return float(np.mean([len(va) / len(tr) for tr, va in cv]))
 
 
 # --------------------------------------------------------------------------------------------------

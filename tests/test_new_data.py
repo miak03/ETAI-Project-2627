@@ -64,7 +64,6 @@ def test_client_accepts_text_where_a_number_is_expected(capsys):
     import argparse
 
     from src.commands import client
-    args = argparse.Namespace(id=None, file=None, json='{"customer_id": 519184, "Total Bruto": "?", "prior_purchase_count": "n/a"}',
-                              history=None, since=None)
+    args = argparse.Namespace(id=None, file=None, json='{"customer_id": 519184, "Total Bruto": "?", "prior_purchase_count": "n/a"}')
     client.run(args, CONFIG)
     assert "number of earlier purchases not given" in capsys.readouterr().out

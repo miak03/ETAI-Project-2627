@@ -7,38 +7,27 @@ The single entry point of the project.
     python main.py train [--task classification|regression|both]
     python main.py predict
     python main.py client --id <ID> | --file <csv> | --json '<json>'
-    python main.py compare [--task ...] [--models ...]
-    python main.py assess --model <name> [--task ...]
     python main.py explain
-    python main.py calibration
-    python main.py evaluate
-    python main.py dashboard
 
 Every command accepts --config <file> (default config.yaml).
 
-With no command, the saved models are reused if both exist and were trained with the current config
-(a hash of the config sections that decide the model is stored in each saved model); otherwise both
-tasks are trained first (including the automatic model choice). Then the Kaggle submission and the
-spend predictions are written.
+With no command, the saved models are reused if both exist (predicting never retrains); otherwise
+both tasks are trained first (including the automatic model choice). Then the Kaggle submission and
+the spend predictions are written.
 """
 import argparse
 import os
 
 os.environ.setdefault("TQDM_DISABLE", "1")     # no progress bars from shap; set before tqdm is imported
 
-from src.commands import assess, client, calibration, compare, dashboard, evaluate, explain, predict, train
+from src.commands import client, explain, predict, train
 from src.config import load_config
 
 COMMANDS = {
     "train": (train, "train and save the deployed models (classification and/or regression)"),
     "predict": (predict, "batch prediction for test.csv with the saved models (Kaggle submission + spend)"),
     "client": (client, "score one purchase (--id, --file or --json) with the saved models"),
-    "compare": (compare, "assess several models on the same folds and compare them"),
-    "assess": (assess, "assess ONE model and add it to the scoreboard"),
     "explain": (explain, "SHAP explanations of the saved models (plots and summary in reports/explain/)"),
-    "calibration": (calibration, "reliability plot and Brier score of the classifier, raw vs calibrated"),
-    "evaluate": (evaluate, "expected spend over all hold-out customers (non-returners = 0 EUR), four-case error split, baselines"),
-    "dashboard": (dashboard, "start the Streamlit dashboard"),
 }
 
 

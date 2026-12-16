@@ -191,10 +191,7 @@ def test_saved_models_additivity():
     paths = [Path(config["output"]["classifier_path"]), Path(config["output"]["regressor_path"])]
     if not all(p.exists() for p in paths):
         pytest.skip("models not trained")
-    from src.config import config_hash
     bundles = [joblib.load(p) for p in paths]
-    if any(b.get("config_hash") != config_hash(config) for b in bundles):
-        pytest.skip("saved models were trained with another config (run python main.py --retrain)")
     X = scoring_X(load_data(config["data"]["test_path"]).head(6), config)
     for bundle, task, tol in zip(bundles, ("classification", "regression"), (1e-2, 1e-6)):
         explainer = ModelExplainer(bundle, background_rows(config, task, 60, 0))

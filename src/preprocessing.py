@@ -8,15 +8,10 @@ import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, OneToOneFeatureMixin, TransformerMixin
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.experimental import enable_iterative_imputer  # noqa: F401  (makes IterativeImputer importable)
-from sklearn.impute import IterativeImputer, KNNImputer, SimpleImputer
+from sklearn.impute import SimpleImputer
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.pipeline import Pipeline
-from sklearn.utils.validation import check_is_fitted
-from sklearn.preprocessing import (
-    MinMaxScaler, OneHotEncoder, OrdinalEncoder, RobustScaler, StandardScaler, TargetEncoder,
-)
+from sklearn.preprocessing import RobustScaler, TargetEncoder
 
 
 # --------------------------------------------------------------------------------------------------
@@ -159,149 +154,31 @@ class RareLevelGrouper(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
         return out
 
 
-class CountEncoder(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
-    """Replace each category by its share of the training rows (unseen categories -> 0)."""
-
-    def fit(self, X, y=None):
-        frame = pd.DataFrame(X)
-        self.shares_ = [frame[c].value_counts(normalize=True).to_dict() for c in frame]
-        self.n_features_in_ = frame.shape[1]
-        return self
-
-    def transform(self, X):
-        frame = pd.DataFrame(X)
-        return np.column_stack([frame[c].map(self.shares_[i]).fillna(0.0).to_numpy(dtype=float)
-                                for i, c in enumerate(frame)])
-
-
-class LogRobustScaler(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
-    """Signed log1p on the skewed columns, then (x - median) / IQR, everything learned on the training rows.
-
-    RobustScaler centres and divides but leaves a right-skewed column (spend, counts) skewed, so a few large
-    customers still dominate scale-sensitive models (logistic regression, the VoteSelector's L1 voter). Columns
-    whose absolute skewness on the training rows is above `skew_threshold` get sign(x) * log(1 + |x|) first
-    (defined for negatives and zero); the others are only scaled. Runs after imputation and clipping.
-    """
-
-    def __init__(self, skew_threshold: float = 1.0):
-        self.skew_threshold = skew_threshold
-
-    def fit(self, X, y=None):
-        from scipy.stats import skew
-        X = np.asarray(X, dtype=float)
-        with np.errstate(all="ignore"):
-            skewness = np.nan_to_num(skew(X, axis=0, nan_policy="omit"), nan=0.0)
-        self.log_columns_ = np.abs(np.asarray(skewness, dtype=float)) > self.skew_threshold
-        logged = self._log(X)
-        self.center_ = np.nanmedian(logged, axis=0)
-        q75, q25 = np.nanpercentile(logged, [75, 25], axis=0)
-        iqr = q75 - q25
-        self.scale_ = np.where(iqr > 0, iqr, 1.0)    # a constant column is centred, not divided by 0
-        self.n_features_in_ = X.shape[1]
-        return self
-
-    def _log(self, X):
-        X = X.copy()
-        c = self.log_columns_
-        X[:, c] = np.sign(X[:, c]) * np.log1p(np.abs(X[:, c]))
-        return X
-
-    def transform(self, X):
-        check_is_fitted(self, "center_")
-        return (self._log(np.asarray(X, dtype=float)) - self.center_) / self.scale_
-
-
-class ScaledKNNImputer(OneToOneFeatureMixin, TransformerMixin, BaseEstimator):
-    """KNN imputation on robustly scaled columns, returned in the original units.
-
-    KNN measures distances, so the columns must be on one scale first (the Week 10 class scales before imputing).
-    Our pipeline imputes before clipping and scaling, so this imputer scales internally instead: (x - median) / IQR,
-    learned on the training rows ignoring the gaps, then KNNImputer, then back to the original units. The rest of
-    the numeric pipeline (clipping, the chosen scaler) is unchanged. Like every imputer in the pipeline it learns
-    only from the feature columns, never from the target, so it also runs on new purchases.
-    """
-
-    def __init__(self, n_neighbors: int = 5):
-        self.n_neighbors = n_neighbors
-
-    def fit(self, X, y=None):
-        X = np.asarray(X, dtype=float)
-        with np.errstate(all="ignore"):
-            self.center_ = np.nan_to_num(np.nanmedian(X, axis=0))
-            q75, q25 = np.nanpercentile(X, [75, 25], axis=0)
-        iqr = np.nan_to_num(q75 - q25)
-        self.scale_ = np.where(iqr > 0, iqr, 1.0)
-        self.knn_ = KNNImputer(n_neighbors=self.n_neighbors, keep_empty_features=True).fit((X - self.center_) / self.scale_)
-        self.n_features_in_ = X.shape[1]
-        return self
-
-    def transform(self, X):
-        check_is_fitted(self, "knn_")
-        X = np.asarray(X, dtype=float)
-        return self.knn_.transform((X - self.center_) / self.scale_) * self.scale_ + self.center_
-
-
-# Scalers and encoders by name (config.yaml -> preprocessing.scaler / preprocessing.encoder), as in the practical
-# pipeline. The choice was tested on the date-gap folds in notebooks/preprocessing_and_cross_validation.ipynb.
-_SCALERS = {"none": lambda: "passthrough", "standard": StandardScaler, "minmax": MinMaxScaler, "robust": RobustScaler,
-            "log_robust": LogRobustScaler}
-# Numeric imputers by name (preprocessing.numeric_strategy), as in the Week 10 class. "iterative" is MICE with one
-# completed dataset; "random_forest" is the missForest idea (each column predicted from the others by a random
-# forest). All of them learn only from the feature columns, never from the target (the label trap of the class),
-# so they run unchanged in cross-validation and on new purchases. Tested in notebooks/missing_values.ipynb.
-_NUMERIC_IMPUTERS = {
-    "median": lambda cfg, seed: SimpleImputer(strategy="median"),
-    "mean": lambda cfg, seed: SimpleImputer(strategy="mean"),
-    "knn": lambda cfg, seed: ScaledKNNImputer(n_neighbors=cfg.get("knn_neighbors", 5)),
-    "iterative": lambda cfg, seed: IterativeImputer(max_iter=cfg.get("imputer_max_iter", 10), random_state=seed,
-                                                    keep_empty_features=True),
-    "random_forest": lambda cfg, seed: IterativeImputer(
-        estimator=RandomForestRegressor(n_estimators=cfg.get("imputer_n_estimators", 20), min_samples_leaf=5,
-                                        n_jobs=-1, random_state=seed),
-        max_iter=cfg.get("imputer_forest_iter", 3), random_state=seed, keep_empty_features=True),
-}
-_ENCODERS = {
-    "onehot": lambda target_type, cv: OneHotEncoder(handle_unknown="ignore", sparse_output=False),
-    "ordinal": lambda target_type, cv: OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=-1),
-    "count": lambda target_type, cv: CountEncoder(),
-    "target": lambda target_type, cv: TargetEncoder(target_type=target_type, cv=cv),
-}
-
-
 def build_preprocessor(preprocessing_config: dict, target_type: str = "binary") -> ColumnTransformer:
-    """Numeric: impute (`numeric_strategy`) + winsorize + scale. Categorical: impute + (group rare levels) + encode.
+    """Numeric: median-impute + winsorize + robust-scale. Categorical: missing -> its own level + group rare levels + target-encode.
 
-    The column lists come from `preprocessing_config["numeric_features"]` / `["categorical_features"]`; the
-    scaler and encoder are chosen by name (`scaler`: none / standard / minmax / robust / log_robust, default robust;
-    `encoder`: onehot / ordinal / count / target, default target). `target_type` is "binary" (classification)
-    or "continuous" (regression): it picks the TargetEncoder mode and its internal cross-fitting splitter.
+    The column lists come from `preprocessing_config["numeric_features"]` / `["categorical_features"]`.
+    `target_type` is "binary" (classification) or "continuous" (regression): it picks the TargetEncoder
+    cross-fitting splitter. These are the adopted choices (the alternatives were tested and did not help).
     """
     seed = preprocessing_config.get("random_state", 42)
     cv = StratifiedKFold(5, shuffle=True, random_state=seed) if target_type == "binary" \
         else KFold(5, shuffle=True, random_state=seed)
-    scaler_name, encoder_name = preprocessing_config.get("scaler", "robust"), preprocessing_config.get("encoder", "target")
-    if scaler_name not in _SCALERS or encoder_name not in _ENCODERS:
-        raise ValueError(f"preprocessing.scaler must be one of {list(_SCALERS)} and preprocessing.encoder one of "
-                         f"{list(_ENCODERS)} (got {scaler_name!r}, {encoder_name!r})")
-
-    imputer_name = preprocessing_config.get("numeric_strategy", "median")
-    if imputer_name not in _NUMERIC_IMPUTERS:
-        raise ValueError(f"preprocessing.numeric_strategy must be one of {list(_NUMERIC_IMPUTERS)} (got {imputer_name!r})")
     numeric_pipeline = Pipeline([
-        ("impute", _NUMERIC_IMPUTERS[imputer_name](preprocessing_config, seed)),
+        ("impute", SimpleImputer(strategy="median")),
         ("clip", ClipOutliers(lower=preprocessing_config.get("outlier_lower", 0.0),
                               upper=preprocessing_config.get("outlier_upper", 1.0))),
-        ("scale", _SCALERS[scaler_name]()),
+        ("scale", RobustScaler()),
     ])
 
     # "constant" imputes missing categories as their own level (categorical_fill_value).
     categorical_steps = [("impute", SimpleImputer(
-        strategy=preprocessing_config.get("categorical_strategy", "most_frequent"),
+        strategy=preprocessing_config.get("categorical_strategy", "constant"),
         fill_value=preprocessing_config.get("categorical_fill_value", "missing"),
     ))]
     if preprocessing_config.get("min_level_count"):
         categorical_steps.append(("group", RareLevelGrouper(min_count=preprocessing_config["min_level_count"])))
-    categorical_steps.append(("encode", _ENCODERS[encoder_name](target_type, cv)))
+    categorical_steps.append(("encode", TargetEncoder(target_type=target_type, cv=cv)))
 
     return ColumnTransformer([
         ("numeric", numeric_pipeline, preprocessing_config["numeric_features"]),
