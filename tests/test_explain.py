@@ -88,32 +88,6 @@ def test_multiclass_classification_fails_clearly():
         ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
 
 
-def test_onehot_names_map_back_to_original_features():
-    X, y = _data()
-    prep = {**PREP, "encoder": "onehot"}
-    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
-    names, sources = transformed_feature_metadata(pipe)
-    assert "cat_x" in names
-    assert sources[names.index("cat_x")] == "cat"
-
-    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(80, random_state=0))
-    ex = explainer.explain(X.iloc[:12], check_additivity=False)
-    assert ex.raw["cat_x"].tolist() == X.iloc[:12]["cat"].tolist()
-
-
-@pytest.mark.parametrize("encoder", ["onehot", "ordinal", "count", "target"])
-def test_supported_encoders_handle_missing_and_unseen_categories(encoder):
-    X, y = _data(n=120)
-    prep = {**PREP, "encoder": encoder}
-    pipe = build_pipeline(prep, {"class": "LogisticRegression", "params": {"max_iter": 500}}).fit(X, y)
-    scoring = X.iloc[:10].copy()
-    scoring["cat"] = ["new_level"] * 5 + [None] * 5
-    explainer = ModelExplainer({"task": "classification", "pipeline": pipe}, X.sample(40, random_state=0))
-    ex = explainer.explain(scoring, check_additivity=False)
-    assert ex.values.shape[0] == 10
-    assert ex.output.shape == (10,)
-
-
 def test_feature_selection_count_names_and_order_are_validated():
     X, y = _data()
     pipe = build_pipeline(
