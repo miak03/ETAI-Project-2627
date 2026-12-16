@@ -1,3 +1,4 @@
+# Historical: ran against commit 273fd83; the walk-forward code (src/walk_forward.py) was removed from the pipeline afterwards (tested, not adopted).
 """Walk-forward evaluation on the hold-out (reports/WALK_FORWARD.md): train once vs every 3 months vs every month.
 
     python reports/experiments/walk_forward_eval.py          # about 10 minutes; caches in reports/_work/walk_forward_eval.pkl
